@@ -80,7 +80,7 @@ is_proxy_value() {
 }
 
 validate_switch() {
-  local LC_ALL=C s="$1" name val=""
+  local LC_ALL=C s="$1" name val="" re
   case "$s" in *[[:cntrl:]]*) warn "A switch cannot contain a tab, a line break or another control character."; return 1 ;; esac
   # Under C, [[:cntrl:]] stops at byte 127, but a terminal can read some later
   # bytes as control codes too. No allowed setting needs them, so refuse them
@@ -100,7 +100,9 @@ validate_switch() {
     lang|locale)
       is_lang_tag "$val" || { warn "--$name needs a language code, e.g. --$name=de or --$name=pt-BR."; return 1; } ;;
     force-device-scale-factor)
-      if ! printf '%s' "$val" | grep -Eq '^[0-9]{1,2}(\.[0-9]{1,3})?$' \
+      # In the shell, not `printf | grep -q`: see running_in_snapshot.
+      re='^[0-9]{1,2}(\.[0-9]{1,3})?$'
+      if ! [[ $val =~ $re ]] \
          || ! awk -v v="$val" 'BEGIN { exit !(v >= 0.5 && v <= 4) }'; then
         warn "--force-device-scale-factor needs a number from 0.5 to 4."; return 1
       fi ;;

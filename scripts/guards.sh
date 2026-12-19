@@ -76,7 +76,8 @@ a=$(block bin/aidentity); b=$(block install.sh)
 # name() {, name () { and function name {.
 for fn in is_version is_release_tag https_fetch file_version verify_release_file install_atomic; do
   def="^[[:space:]]*(function[[:space:]]+${fn}([[:space:]]|\(|$)|${fn}[[:space:]]*\(\))"
-  if ! printf '%s\n' "$a" | grep -q "^$fn() {" \
+  # In the shell, not `printf | grep -q`: under pipefail a match can read as none.
+  if [[ $'\n'$a != *$'\n'"$fn() {"* ]] \
      || [ "$(grep -cE "$def" bin/aidentity)" != 1 ] || [ "$(grep -cE "$def" install.sh)" != 1 ]; then
     bad "$fn must be defined once, inside the download block, in bin/aidentity and install.sh"
   fi
