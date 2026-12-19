@@ -323,13 +323,14 @@ cmd_doctor() {
   if [ "${#launchers[@]}" -gt 0 ]; then
     info ""
     info "${C_BOLD}Profiles${C_RESET}"
-    local findings kind msg failed=0 found
+    local findings kind msg failed=0 found nl=$'\n'
     # Every launcher, looked for once, for the shared-folder check of each
     # row. A report uses what it found, even when part of the search failed.
     found=$(all_launchers) || true
     for app in "${launchers[@]}"; do
       findings=$(launcher_findings "$app" "$found")
-      if [ "$fix" -eq 1 ] && [ -n "$findings" ] && printf '%s\n' "$findings" | grep -q '^fix'; then
+      # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
+      if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
         if fix_launcher "$app" "$found"; then
           printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$(bundle_name "$app")" "$(dim "— fixed")"
         else
