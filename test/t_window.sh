@@ -554,14 +554,17 @@ wo() { json_get "$WIN_OUT" "$1"; }
 ai restore "Fake Gone"
 printf 'gone session\n' > "$DATA/fake-gone/Cookies"
 printf 'alpha session\n' > "$DATA/fake-alpha/Cookies"
+# A problem that Check finds and Fix can fix: other users can read the folder.
+chmod 755 "$DATA/fake-alpha"
 WIN_ODD_APP='<b>Bold & "Q"'
 make_electron_app "$SRC/$WIN_ODD_APP.app"
 trash_reset
 cat > "$WIN_DRIVER" <<'DRIVER'
 (function () {
   "use strict";
-  var seen = {}, got = {}, si = 0, done = false, real = window.aidReply, ODD = '<b>Bold & "Q"';
+  var seen = {}, got = {}, si = 0, done = false, real = window.aidReply, ODD = '<b>Bold & "Q"', fakeRun = "";
   function $1(s) { return document.querySelector(s); }
+  function fk() { var a = document.activeElement; return a.getAttribute("data-fk") + ":" + a.getAttribute("data-who"); }
   function all(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
   function texts(s) { return all(s).map(function (n) { return n.textContent; }).join(","); }
   function btn(fk, who) {
@@ -662,6 +665,7 @@ cat > "$WIN_DRIVER" <<'DRIVER'
     function () {
       if (!idle()) return false;
       seen.edited = texts(".card .name");
+      seen.focus1 = fk();
       btn("remove", ODD + " Delta").click();
       seen.choices = all("dialog input[type=radio]").map(function (r) { return r.checked; }).join(",");
       ok();
@@ -671,20 +675,47 @@ cat > "$WIN_DRIVER" <<'DRIVER'
       if (!idle()) return false;
       seen.removed = texts(".card .name") + "|" + texts("#removed .row span");
       seen.sum2 = sum();
-      seen.focus2 = document.activeElement.getAttribute("data-fk") + ":" + document.activeElement.getAttribute("data-who");
+      seen.focus2 = fk();
       btn("restore", ODD + " Delta").click();
       return true;
     },
     function () {
       if (!idle()) return false;
       seen.restored = texts(".card .name") + "|" + $1("#removed").hidden;
+      // The sandbox cannot run the app, so one list shows it running: Quit
+      // then finds it stopped, and the next list has no Quit button.
+      fakeRun = "Fake Alpha";
+      $1("#refresh").click();
+      return true;
+    },
+    function () {
+      var q;
+      if (!idle()) return false;
+      q = btn("quit", "Fake Alpha");
+      q.focus();
+      q.click();
+      return true;
+    },
+    function () {
+      if (!idle()) return false;
+      seen.focusQuit = fk();
+      $1("#check").focus();
       $1("#check").click();
+      return true;
+    },
+    function () {
+      if (!idle()) return false;
+      seen.check = $1("#sum").textContent + "|" + $1("#fix").hidden;
+      seen.focusCheck = fk();
+      $1("#fix").click();
+      ok();
       return true;
     },
     // The window is closed while a command runs: the command must still finish.
     function () {
       if (!idle()) return false;
-      seen.check = $1("#sum").textContent + "|" + $1("#fix").hidden;
+      seen.fixed = $1("#sum").textContent + "|" + (dlg() ? "open" : "closed");
+      seen.focusFix = fk();
       seen.markup += stray();
       seen.hook = typeof window.aidFocus;
       btn("remove", "Fake Gone").click();
@@ -702,6 +733,10 @@ cat > "$WIN_DRIVER" <<'DRIVER'
   }
   window.aidReply = function (m) {
     if (m && m.id >= 9000) got[m.id] = m.rc;
+    if (fakeRun && m && m.state && Array.isArray(m.state.profiles)) {
+      m.state.profiles.forEach(function (p) { if (p.name === fakeRun) p.status = "running"; });
+      fakeRun = "";
+    }
     real(m);
     advance();
   };
@@ -738,6 +773,7 @@ if win_ran "the window opens, does a person's work and closes"; then
   assert_contains "and gives the reason of the step that failed" "$(wo 'd.twostep')" "may only contain"
   assert_not_contains "not the success of the step before it" "$(wo 'd.twostep')" "Updated"
   assert_eq "Edit renames" "$WIN_ODD_APP Delta,Fake Alpha,Fake Gone" "$(wo 'd.edited')"
+  assert_eq "after a rename, focus is on that card's Edit button" "edit:$WIN_ODD_APP Delta" "$(wo 'd.focus1')"
   assert_eq "and sets the colour" "E5484D" "$(plist_key "$APPS/$WIN_ODD_APP Delta.app" AIdentityColor)"
   assert_eq "Remove offers to keep the data first" "true,false" "$(wo 'd.choices')"
   assert_eq "and moves the profile to the removed ones" "Fake Alpha,Fake Gone|$WIN_ODD_APP Delta" "$(wo 'd.removed')"
@@ -746,7 +782,12 @@ if win_ran "the window opens, does a person's work and closes"; then
   assert_eq "focus goes to a card when its own button is gone" "open:Fake Alpha" "$(wo 'd.focus2')"
   assert_eq "Restore brings it back" "$WIN_ODD_APP Delta,Fake Alpha,Fake Gone|true" "$(wo 'd.restored')"
   assert_dir "on the disk too" "$APPS/$WIN_ODD_APP Delta.app"
-  assert_eq "Check reports, with no Fix to offer" "The check found no problems.|true" "$(wo 'd.check')"
+  assert_eq "after Quit, its button is gone and focus stays on that card" "open:Fake Alpha" "$(wo 'd.focusQuit')"
+  assert_eq "Check finds the folder others can read, and offers Fix" "The check found problems. See below.|false" "$(wo 'd.check')"
+  assert_eq "focus goes to Fix" "fix:null" "$(wo 'd.focusCheck')"
+  assert_eq "Fix fixes it and closes its dialog" "Fixed. No problems are left.|closed" "$(wo 'd.fixed')"
+  assert_eq "then focus goes to Check, as the Fix button is hidden by then" "check:null" "$(wo 'd.focusFix')"
+  assert_eq "the folder is private again" "700" "$(/usr/bin/stat -f %Lp "$DATA/fake-alpha")"
   assert_eq "the page can be told that the window is in front again" "function" "$(wo 'd.hook')"
   # The last click was Remove with the data to the Trash, and the window was
   # closed at once. rm prints a line before it moves the data.

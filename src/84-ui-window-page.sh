@@ -180,10 +180,11 @@ input[type=text], select {
     return b;
   }
   // Where focus should go back to: a kind of button and whose it is (a profile's
-  // name), so it is found again after the list has been drawn anew.
+  // name, and its id, which a rename keeps), so it is found again after the list
+  // has been drawn anew.
   function want(n) {
     return n && n.getAttribute && n.getAttribute("data-fk")
-      ? { k: n.getAttribute("data-fk"), w: n.getAttribute("data-who") } : null;
+      ? { k: n.getAttribute("data-fk"), w: n.getAttribute("data-who"), id: n.getAttribute("data-id") } : null;
   }
   // The first line of some output that says something, without aidentity's own mark.
   function firstLine(text) {
@@ -262,22 +263,29 @@ input[type=text], select {
     S.result = { summary: summary, ok: ok, warn: false, fix: false, command: "", output: "" };
     refreshBusy();
   }
-  // Focus goes back to the button it came from once that button can take it again.
+  // Focus goes back to the button it came from once the action has ended. A
+  // button that is hidden or off then cannot take focus: it counts as gone.
   function restoreFocus() {
-    var w = S.wantFk, all, i;
-    if (!w || S.dialogs || (document.activeElement && document.activeElement !== document.body)) return;
+    var w = S.wantFk, all, i, b, kin = null;
+    if (!w || S.busy || S.dialogs || (document.activeElement && document.activeElement !== document.body)) return;
     all = document.querySelectorAll("[data-fk]");
     for (i = 0; i < all.length; i++) {
-      if (all[i].getAttribute("data-fk") === w.k && all[i].getAttribute("data-who") === w.w) {
-        if (!all[i].disabled) { S.wantFk = null; all[i].focus(); }
+      b = all[i];
+      if (b.hidden || b.disabled) continue;
+      if (b.getAttribute("data-fk") === w.k && b.getAttribute("data-who") === w.w) {
+        S.wantFk = null;
+        b.focus();
         return;
       }
+      // Else a button of the same profile, by its id: the same kind of button
+      // after a rename, or its first one when that kind is gone (Quit).
+      if (w.id && b.getAttribute("data-id") === w.id && (!kin || b.getAttribute("data-fk") === w.k)) kin = b;
     }
     // That button is gone, with its card or its row. Focus goes to a place
     // that makes sense, not to the top of the page without a word.
     S.wantFk = null;
-    all = w.k === "fix" ? byId("check") : (document.querySelector(".card button:not(:disabled)") || byId("add"));
-    if (all && !all.disabled) all.focus();
+    b = kin || (w.k === "fix" ? byId("check") : (document.querySelector(".card button:not(:disabled)") || byId("add")));
+    if (b && !b.disabled) b.focus();
   }
 
   // ---- the list
@@ -440,6 +448,8 @@ input[type=text], select {
       acts.appendChild(el("p", "note", "The app it opens is not there. Install it again, or choose " +
         "Check to see what can be fixed."));
     }
+    // The profile's id, which a rename keeps, so that focus finds this card again.
+    Array.prototype.forEach.call(acts.querySelectorAll("button"), function (b) { b.setAttribute("data-id", str(p.id)); });
     c.appendChild(acts);
     return c;
   }
@@ -562,7 +572,7 @@ input[type=text], select {
     dlg.addEventListener("close", function () {
       S.dialogs -= 1;
       if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-      if (o.opener && o.opener.isConnected && !o.opener.disabled) o.opener.focus();
+      if (o.opener && o.opener.isConnected && !o.opener.disabled && !o.opener.hidden) o.opener.focus();
       else if (want(o.opener)) { S.wantFk = want(o.opener); restoreFocus(); }
     });
     dlg.appendChild(form);
