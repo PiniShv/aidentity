@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The recipes page and the "page not found" page have the look of the new
   front page.
 
+### Fixed
+
+- In `aidentity ui --window`, focus is no longer lost after Fix: it goes to
+  Check. After Quit, or after a profile gets a new name, focus stays on that
+  profile's card instead of jumping to the first card.
+
 ## [1.7.0] - 2026-11-19
 
 ### Added
