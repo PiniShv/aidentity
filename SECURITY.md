@@ -39,7 +39,7 @@ Read this before deciding whether a finding is a bug.
   connects anywhere. It uses `curl` over HTTPS only (TLS 1.2 or later, also on
   redirects). It does not read your `~/.curlrc`, so settings there cannot turn
   off certificate checks. It contacts:
-  - `api.github.com`, to read the tag of the latest release;
+  - `github.com`, to read the tag of the latest release;
   - `raw.githubusercontent.com`, to download that release's `bin/aidentity`
     and `SHA256SUMS` (not with `--check`).
 

@@ -31,17 +31,6 @@ newer 1.4.0 1.4.0 1 "a version is not newer than itself"
 newer 1.3.9 1.4.0 1 "1.3.9 is not newer than 1.4.0"
 newer 1.08.0 1.7.0 0 "a leading zero is not read as octal"
 
-UPD_JSON="$SANDBOX/release.json"
-printf '{"url":"x","tag_name":"v1.4.0","body":"see \\"tag_name\\":\\"v9.9.9\\""}' > "$UPD_JSON"
-libcall latest_tag "$UPD_JSON"
-assert_eq "the tag is read from one-line JSON, not from the notes" "v1.4.0" "$RUN_OUT"
-printf '{\n  "tag_name" : "v2.10.3",\n  "name": "x"\n}\n' > "$UPD_JSON"
-libcall latest_tag "$UPD_JSON"
-assert_eq "and from indented JSON" "v2.10.3" "$RUN_OUT"
-printf '{"message":"Not Found"}' > "$UPD_JSON"
-libcall latest_tag "$UPD_JSON"
-assert_rc_nonzero "an answer with no tag is refused" "$RUN_RC" "$RUN_OUT"
-
 # The caller always names the version to expect: x.y.z, or - for a branch or
 # commit. A missing version is a refusal, never a skipped check.
 VRF_DIR="$SANDBOX/verify"
@@ -76,15 +65,16 @@ UPD_TMP="$SANDBOX/update-tmp"
 mkdir -p "$UPD_STUB" "$UPD_SRV/releases" "$UPD_TMP"
 cat > "$UPD_STUB/curl" <<STUB
 #!/bin/sh
-out="" url=""
+out="" url="" show=""
 printf '%s\n' "\$*" >> '$UPD_LOG'
 if [ "\${UPD_NET:-up}" = down ]; then
-  echo "curl: (6) Could not resolve host: api.github.com" >&2; exit 6
+  echo "curl: (6) Could not resolve host: github.com" >&2; exit 6
 fi
 while [ \$# -gt 0 ]; do
   case "\$1" in
     -o) out="\$2"; shift 2 ;;
-    --proto|--proto-redir|--connect-timeout|--max-time|--retry|--max-filesize|-H) shift 2 ;;
+    --write-out) show="\$2"; shift 2 ;;
+    --proto|--proto-redir|--connect-timeout|--max-time|--retry|--max-filesize) shift 2 ;;
     -*) shift ;;
     *) url="\$1"; shift ;;
   esac
@@ -99,6 +89,8 @@ esac
 if [ ! -f '$UPD_SRV'/"\$rest" ]; then
   echo "curl: (22) The requested URL returned error: 404" >&2; exit 22
 fi
+# The latest release's address leads to its own page, as it does on GitHub.
+[ "\$rest" != releases/latest ] || [ "\$show" != '%{url_effective}' ] || printf %s "\$(cat '$UPD_SRV'/"\$rest")"
 cat '$UPD_SRV'/"\$rest" > "\$out"
 STUB
 chmod +x "$UPD_STUB/curl"
@@ -123,11 +115,10 @@ upd_release() { # tag, [version in the file]
   upd_copy "$UPD_SRV/$1/bin/aidentity" "${2:-${1#v}}"
   ( cd "$UPD_SRV/$1" && shasum -a 256 bin/aidentity > SHA256SUMS )
 }
-# What the API names as the latest release: any text at all. The notes carry
-# a look-alike key, which must never be read as the tag.
+# Where the address of the latest release leads: its page, named by its tag.
+# Any text at all can stand for the tag.
 upd_latest() { # tag
-  printf '{\n  "url": "https://api.github.com/repos/PiniShv/aidentity/releases/1",\n  "tag_name": "%s",\n  "body": "Notes: \\"tag_name\\": \\"v99.0.0\\""\n}\n' \
-    "$1" > "$UPD_SRV/releases/latest"
+  printf 'https://github.com/PiniShv/aidentity/releases/tag/%s' "$1" > "$UPD_SRV/releases/latest"
 }
 # Run `update` from the copy at $1, with the stub curl first on PATH, getconf
 # naming UPD_TMP as the temporary folder (see GETCONF_STUB) and no Homebrew
@@ -191,8 +182,9 @@ assert_contains "curl is held to HTTPS" "$UPD_CALLS" "--proto =https"
 assert_contains "redirects too" "$UPD_CALLS" "--proto-redir =https"
 assert_contains "with TLS 1.2 or later" "$UPD_CALLS" "--tlsv1.2"
 assert_contains "and a time limit" "$UPD_CALLS" "--max-time"
-assert_contains "the release info comes from the GitHub API" "$UPD_CALLS" \
-  "https://api.github.com/repos/PiniShv/aidentity/releases/latest"
+assert_contains "the tag comes from the release page" "$UPD_CALLS" \
+  "https://github.com/PiniShv/aidentity/releases/latest"
+assert_not_contains "not from the API, which limits requests from one address" "$UPD_CALLS" "api.github.com"
 
 upd "$U"
 assert_rc "update installs a new release and exits 0" 0 "$RUN_RC" "$RUN_OUT"
@@ -251,6 +243,11 @@ for t in 2.0.0 v2.0 v2.0.0-rc1 "v2.0.0/../../../evil/repo/v9.9.9" "v2.0.0\$(touc
     *evil*) assert_not_contains "and the tag is never echoed" "$RUN_OUT" "evil" ;;
   esac
 done
+# With no release at all, GitHub leads to the list of releases.
+printf 'https://github.com/PiniShv/aidentity/releases' > "$UPD_SRV/releases/latest"
+upd "$U"
+assert_rc_nonzero "an address that names no release is refused" "$RUN_RC" "$RUN_OUT"
+assert_eq "and nothing is downloaded for it" "1" "$(calls)"
 upd "$U" --check
 assert_rc_nonzero "--check refuses a malformed tag too" "$RUN_RC" "$RUN_OUT"
 assert_contains "and says the answer was not a valid release" "$RUN_OUT" "valid release"
@@ -374,7 +371,7 @@ assert_eq "before any network call" "0" "$(calls)"
 upd "$U" AIDENTITY_UPDATE_URL=https://example.invalid/r --check
 assert_rc "a leftover AIDENTITY_UPDATE_URL changes nothing" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "the release info still comes from GitHub" "$(cat "$UPD_LOG")" \
-  "https://api.github.com/repos/PiniShv/aidentity/releases/latest"
+  "https://github.com/PiniShv/aidentity/releases/latest"
 assert_not_contains "and never from the setting" "$(cat "$UPD_LOG")" "example.invalid"
 
 # No curl on PATH: a clear message, and nothing else happens. uname stays,
