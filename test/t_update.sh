@@ -190,7 +190,7 @@ upd "$U"
 assert_rc "update installs a new release and exits 0" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "it says what it updated" "$RUN_OUT" "Updated 1.0.0 → 2.0.0"
 assert_contains "it says the checksum was verified" "$RUN_OUT" "checksum verified"
-assert_contains "it suggests rebuilding the launchers" "$RUN_OUT" "aidentity doctor --fix"
+assert_contains "it says how to see whether a launcher needs a rebuild" "$RUN_OUT" "aidentity doctor"
 assert_contains "the script comes from the release tag" "$(cat "$UPD_LOG")" \
   "https://raw.githubusercontent.com/PiniShv/aidentity/v2.0.0/bin/aidentity"
 assert_eq "an update makes three downloads" "3" "$(calls)"

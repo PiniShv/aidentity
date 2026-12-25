@@ -286,7 +286,7 @@ cmd_update() {
   ok "Updated $AIDENTITY_VERSION → $new"
   printf '   %s\n' "$real"
   info ""
-  info "Your launchers keep working. To rebuild them with the new version, run:"
-  info "  aidentity doctor --fix"
+  info "Your launchers keep working. To see whether any needs a rebuild, run:"
+  info "  aidentity doctor"
   return 0
 }

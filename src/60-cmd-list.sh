@@ -210,6 +210,12 @@ cmd_open() {
   local app="$APPS_DIR/$want.app"
   [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
   assert_ours "$app"
+  # `open` reports only that the launcher started, so this said "Opening" for
+  # an app that had moved or was removed, and nothing appeared.
+  local src; src=$(plist_get "$app" "AIdentityTargetApp")
+  [ -d "$src" ] || die "'$want' cannot open: its app is not here any more: ${src:-(none recorded)}
+    If you moved the app, put it in an Applications folder, then run: aidentity rebuild \"$want\"
+    If you removed it, install it again, then open '$want' again."
   open "$app" || die "Could not open '$want'."
   # Braces are required here, not cosmetic. Bash folds a following multi-byte
   # character into the parameter name, so an unbraced name directly before the

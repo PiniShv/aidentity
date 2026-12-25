@@ -178,6 +178,20 @@ EOF
   return "$rc"
 }
 
+# Whether this version would write the same script into a launcher. Most
+# releases do not change it. doctor asked only for the version number, and so
+# called every launcher a problem after each update.
+# shortcut: a new icon or Info.plist alone is not seen, compare them too when a
+# release changes nothing else in a launcher.
+launcher_is_current() { # launcher, its app, its data folder
+  local kind=""
+  is_main_launcher "$1" && kind="main"
+  # Without the second line, which names the version.
+  [ "$(launcher_script "$2" "$3" "$(bundle_name "$1")" "$kind" \
+       "$(filter_extras "$(extras_of "$1/Contents/Info.plist")" "$2" "$kind" 2>/dev/null)" | sed 2d)" \
+    = "$(sed 2d "$1/Contents/MacOS/launcher" 2>/dev/null)" ]
+}
+
 # Find a moved app again by its name, accepting only a real Chromium or
 # Electron .app that is not one of our launchers. resolve_app alone also
 # returns plain folders — and given an empty name, an app folder itself — so a
@@ -198,29 +212,34 @@ refind_app() {
 # what `doctor --fix` repairs and "warn<TAB>message" for what needs a person.
 # $2 is every launcher, from one all_launchers, for the shared-folder check.
 launcher_findings() { # launcher, launcher list
-  local app="$1" label src data ver perms others tab n room fix
+  local app="$1" label src data ver perms others tab n room fix can=fix
   tab=$(printf '\t')
   label=$(bundle_name "$app")
   src=$(plist_get "$app" AIdentityTargetApp)
   data=$(plist_get "$app" AIdentityDataDir)
   ver=$(plist_get "$app" CFBundleShortVersionString)
+  # What --fix cannot rebuild is not offered: a launcher behind a symlink, one
+  # with no app (below), and one whose folder lies outside the data root.
+  if [ -L "$app" ] || { [ -n "$data" ] && ! data_is_ours "$data"; }; then can=warn; fi
   if [ -z "$src" ]; then
+    can=warn
     printf 'warn%sit records no app — remove it and add the profile again\n' "$tab"
   elif [ ! -d "$src" ]; then
     if [ -n "$(refind_app "$src")" ]; then
-      printf 'fix%sits app moved; a rebuild finds it again\n' "$tab"
+      printf '%s%sits app moved; a rebuild finds it again\n' "$can" "$tab"
     else
+      can=warn
       printf 'warn%sits app is gone: %s — reinstall it, then: aidentity rebuild "%s"\n' "$tab" "$src" "$label"
     fi
   elif ! is_chromium_app "$src"; then
     printf 'warn%s%s no longer looks like a Chromium or Electron app\n' "$tab" "$(bundle_name "$src")"
   fi
   if is_legacy_launcher "$app"; then
-    printf 'fix%sbuilt by aidentity 1.0.0\n' "$tab"
-  elif [ "$ver" != "$AIDENTITY_VERSION" ]; then
-    printf 'fix%sbuilt by aidentity %s; a rebuild picks up %s\n' "$tab" "${ver:-(unknown)}" "$AIDENTITY_VERSION"
+    printf '%s%sbuilt by aidentity 1.0.0\n' "$can" "$tab"
+  elif [ -d "$src" ] && [ "$ver" != "$AIDENTITY_VERSION" ] && ! launcher_is_current "$app" "$src" "$data"; then
+    printf '%s%sbuilt by aidentity %s; a rebuild picks up %s\n' "$can" "$tab" "${ver:-(unknown)}" "$AIDENTITY_VERSION"
   fi
-  [ -x "$app/Contents/MacOS/launcher" ] || printf 'fix%sits launcher script is missing\n' "$tab"
+  [ -x "$app/Contents/MacOS/launcher" ] || printf '%s%sits launcher script is missing\n' "$can" "$tab"
   is_main_launcher "$app" && return 0
   if [ -z "$data" ]; then
     printf 'warn%sit records no profile folder\n' "$tab"; return 0
@@ -245,7 +264,7 @@ launcher_findings() { # launcher, launcher list
   if [ ! -d "$data" ]; then
     printf 'warn%sits profile folder is gone, so it opens signed out\n' "$tab"; return 0
   fi
-  [ -f "$data/$RESTORE_RECORD" ] || printf 'fix%sno restore record yet (made by an older aidentity)\n' "$tab"
+  [ -f "$data/$RESTORE_RECORD" ] || printf '%s%sno restore record yet (made by an older aidentity)\n' "$can" "$tab"
   perms=$(/usr/bin/stat -f '%Lp' "$data" 2>/dev/null)
   [ "$perms" = "700" ] || printf 'fix%sother users can read its profile folder (mode %s)\n' "$tab" "$perms"
   others=$(launchers_sharing "$data" "$app" "$2")

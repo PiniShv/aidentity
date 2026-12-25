@@ -78,8 +78,9 @@ Read this before deciding whether a finding is a bug.
   `--user-data-dir` argument to an app that is already installed, plus any
   per-profile settings you chose from a short allowlist. It does not inject
   code into it. Before opening the app, the launcher removes variables such as
-  `NODE_OPTIONS` from the environment it was started with, and the first time
-  a new profile opens while the app already runs, it may show one dialog.
+  `NODE_OPTIONS` from the environment it was started with. It shows a dialog in
+  two cases: it may show one the first time a new profile opens while the app
+  already runs, and it shows one when its app is not there any more.
 - **Each profile folder holds a small restore record** (`.aidentity-profile.plist`)
   that `aidentity restore` reads. Its contents are checked as if typed on the
   command line.

@@ -145,7 +145,7 @@ brew update && brew upgrade aidentity
 
 With the install script, you can also run the install line again. It replaces the old version.
 
-After any upgrade, launchers you built earlier keep working. `aidentity doctor` lists older ones, and `aidentity doctor --fix` brings them up to date.
+After any upgrade, launchers you built earlier keep working. Most releases do not change them. When one does, `aidentity doctor` lists the launchers to rebuild, and `aidentity doctor --fix` rebuilds them.
 
 To see what each way checks, read [What each install channel checks](#what-each-install-channel-checks).
 
@@ -237,7 +237,7 @@ flowchart LR
   C3 --- F3[("Claude's own folder<br/>your original account")]
 ```
 
-The launcher is a short shell script inside a small `.app` folder. Here it is, shortened. The real file has the code for the first two comments. You can read yours with `cat`, or in Finder with **Show Package Contents**.
+The launcher is a short shell script inside a small `.app` folder. Here it is, shortened. The real file has the code for comments 1, 2 and 4. You can read yours with `cat`, or in Finder with **Show Package Contents**.
 
 ```sh
 #!/bin/sh
@@ -245,8 +245,9 @@ The launcher is a short shell script inside a small `.app` folder. Here it is, s
 # 1. Drop risky variables (DYLD_*, LD_*, ELECTRON_*, NODE_*, ...) from the environment.
 # 2. On a new profile's first open, warn if another instance of the app is already running.
 # 3. Open the app again, with this profile's folder:
-exec /usr/bin/env "$@" /usr/bin/open -na '/Applications/Claude.app' \
-  --args --user-data-dir='/Users/you/Library/Application Support/aidentity/profiles/claude-work'
+/usr/bin/env "$@" /usr/bin/open -na '/Applications/Claude.app' \
+  --args --user-data-dir='/Users/you/Library/Application Support/aidentity/profiles/claude-work' && exit 0
+# 4. If the app is not there any more, say so, and how to fix it.
 ```
 
 That `open -na` line is the whole mechanism. A launcher for your original account, made with `--main`, is the same line without `--user-data-dir`. The launcher holds the path to your app, not a copy of it. So when the app updates, the next launch uses the new version.
@@ -894,7 +895,7 @@ The output shows your Mac user name (inside folder paths) and the name of every 
 
 At the top it shows your macOS version, the `aidentity` version and the bash version. It shows whether the launcher folder can be written to. The `codesign` row shows whether the Xcode Command Line Tools are installed. It also counts the compatible apps and the profiles. Then it prints a tick for each healthy profile and one line for each problem. It reports:
 
-- a launcher built by an older version, or one with its script or restore record missing
+- a launcher whose script this version would write differently, or one with its script or restore record missing
 - an app that moved, is gone, or no longer looks like Chromium or Electron
 - a data folder that is missing, outside the profiles folder, shared with another launcher, or readable by other users
 - data folders with no launcher
@@ -930,8 +931,8 @@ Installing to /usr/local/bin/aidentity …
 ✓ Updated 1.7.0 → 1.7.1
    /usr/local/bin/aidentity
 
-Your launchers keep working. To rebuild them with the new version, run:
-  aidentity doctor --fix
+Your launchers keep working. To see whether any needs a rebuild, run:
+  aidentity doctor
 ```
 
 What it does, in order:
@@ -949,7 +950,7 @@ What it does, in order:
 6. **Checks the download.** All of these must pass, or nothing is installed. `SHA256SUMS` must have a valid line for `bin/aidentity` (no checksum, no update), the file's SHA-256 must match it, and the file must say that it is the version of the tag. The checksum proves the file is the published one, so a damaged or cut-off download fails it. Each release is checked before it is published: the script must pass `bash -n` (a syntax check) and end on its normal last line.
 7. **Replaces the old file in one step.** It writes the new file beside the old one, then moves it into place. A failed update leaves the old file exactly as it was.
 
-Afterwards, your launchers keep working. To rebuild the ones made by an older version, run `aidentity doctor --fix`.
+Afterwards, your launchers keep working. If the new version writes their script differently, `aidentity doctor` lists them, and `aidentity doctor --fix` rebuilds them.
 
 `--check` looks only at the release tag, so it downloads no script. It exits with 0 when you are up to date, and also when a newer release is out. A non-zero status means an error, for example no network. `update` exits with 0 when it updated or had nothing to do, and with an error when it refused or failed.
 
@@ -1101,7 +1102,7 @@ Not on its own. It never checks for updates by itself, and it makes no network c
 
 ### What happens when the app updates?
 
-Nothing for you to do. A launcher stores the *path* to the app, not a copy, so the next launch uses the new version. The one case that needs help is when the app *moves*, for example when you reinstall it into `~/Applications` instead of `/Applications`. Then run `aidentity rebuild --all`.
+Nothing for you to do. A launcher stores the *path* to the app, not a copy, so the next launch uses the new version. The one case that needs help is when the app *moves*, for example when you reinstall it into `~/Applications` instead of `/Applications`. The launcher then shows a message that says so. Run `aidentity rebuild --all`.
 
 ### Does a new profile start signed in?
 
