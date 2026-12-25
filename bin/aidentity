@@ -47,6 +47,11 @@
 
 set -uo pipefail
 
+# macOS's grep takes options from this variable. With one that it does not know,
+# set in an old shell set-up, it prints nothing: `aidentity set` then dropped a
+# launcher's other settings, its proxy too.
+unset GREP_OPTIONS
+
 AIDENTITY_VERSION="1.7.1"
 
 # Every launcher we build carries this key in its Info.plist. It is the ONLY way

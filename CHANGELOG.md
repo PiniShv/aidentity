@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launcher uses to the Trash.
 - An app with a line break in its name is refused. `prune` did not see its
   launcher, and could move the data that the launcher uses.
+- `aidentity set` keeps a launcher's other settings when the shell has an old
+  `GREP_OPTIONS` variable. It could drop them all, a proxy too, and say nothing.
 - `rm`, `rename` and a rebuild check once more, right before they remove a
   launcher, that it is still one of ours. Another app that had taken its place
   could be deleted.
