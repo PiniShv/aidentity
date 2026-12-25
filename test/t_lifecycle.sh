@@ -315,6 +315,10 @@ assert_dir "and the launcher it leads to is untouched" "$APPS/Filed/Fake Work.ap
 ai rebuild "Fake Work"
 assert_rc_nonzero "a rebuild by that name is refused too" "$RUN_RC" "$RUN_OUT"
 if [ -L "$APPS/Fake Work.app" ]; then _pass "and the symlink is still a symlink"; else _fail "and the symlink is still a symlink" "it was replaced"; fi
+ai rename "Fake Work" Client
+assert_rc_nonzero "and so is a rename, which would sign out the launcher behind it" "$RUN_RC" "$RUN_OUT"
+assert_contains "it names the way out" "$RUN_OUT" "Rename the launcher it leads to"
+assert_no_dir "the data was not moved" "$DATA/fake-client"
 rm -f "$APPS/Fake Work.app"
 mv "$APPS/Filed/Fake Work.app" "$APPS/"
 rmdir "$APPS/Filed"

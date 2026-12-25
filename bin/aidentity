@@ -978,8 +978,11 @@ build_launcher() {
   BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
     || { BUILD_STAGE=""; warn "Could not write to $APPS_DIR"; return 1; }
 
+  # Once the renamed launcher is in place, a rename has to finish: stopped then, it
+  # would move the data back and leave that launcher without it.
   _assemble_launcher "$BUILD_STAGE/$label.app" "$src_app" "$profile" "$data_dir" \
       "$label" "$letter" "$hex" "$kind" "$extras" \
+    && { [ -z "${renaming:-}" ] || trap '' INT TERM HUP; } \
     && _swap_in "$BUILD_STAGE/$label.app" "$dst" "$BUILD_STAGE"
   rc=$?
   _cleanup_stage
@@ -1348,6 +1351,11 @@ EOF
 # directory, so nothing is copied and nothing is half-written.
 _swap_in() { # new bundle, destination, staging dir
   if [ -e "$2" ]; then
+    # Asked again: building took a moment, and something else may be there now.
+    if [ -L "$2" ] || ! is_our_launcher "$2"; then
+      warn "Refusing to replace '$(uiw_tilde "$2")' — it was not created by aidentity."
+      return 1
+    fi
     # Set aside under a name no launcher can have (no .app), so a launcher
     # that happens to be called "previous" cannot be moved inside its own
     # replacement.
@@ -1950,6 +1958,9 @@ cmd_rm() {
     [ "$reply" = "yes" ] || die "Cancelled."
   fi
 
+  # Asked again: the question can wait for minutes.
+  assert_ours "$app"
+
   # Launchers built before restore records existed get one now, while the
   # launcher still says what it was — so the hint below always works. With
   # --purge too: the data goes to the Trash, and once it is moved back,
@@ -2054,7 +2065,7 @@ cmd_rm() {
 # that does not exist yet is matched by its path as recorded: add asks before
 # it makes one, and a launcher can still record a folder that was removed.
 # The launcher left out is matched by -ef, so a symlink to it is left out
-# too. That is safe for add only because build_launcher never builds through
+# too. That is safe only because build_launcher and rename never work through
 # a symlink: the launcher behind it would stay, on the same folder.
 launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
   local id="" app d list names="" seen=" " app_id rc=0
@@ -2178,23 +2189,22 @@ launcher_findings() { # launcher, launcher list
 # Repair what launcher_findings marks "fix": a rebuild for anything about the
 # launcher itself, chmod 700 for the profile folder's mode. Profile data inside
 # the folder is never read or changed.
-fix_launcher() { # launcher, launcher list
-  local app="$1" findings data rebuild=0 rc=0
-  findings=$(launcher_findings "$app" "$2")
+fix_launcher() { # launcher, its findings
+  local app="$1" findings="$2" data rebuild=0
   case "$findings" in
     *"fix"$'\t'"its app moved"*|*"fix"$'\t'"built by"*|*"fix"$'\t'"its launcher script"*|*"fix"$'\t'"no restore record"*) rebuild=1 ;;
   esac
   data=$(plist_get "$app" AIdentityDataDir)
   case "$findings" in
     *"fix"$'\t'"other users can read"*)
-      if data_is_ours "$data" && [ -d "$data" ]; then chmod 700 "$data" || rc=1; fi ;;
+      if data_is_ours "$data" && [ -d "$data" ]; then chmod 700 "$data"; fi ;;
   esac
   # A launcher whose folder lies outside the data root needs a person: a
   # rebuild would recreate that folder wherever the plist says.
   if [ -n "$data" ] && ! data_is_ours "$data"; then rebuild=0; fi
-  # Its notes (an app that moved, a 1.0.0 badge reset) are worth seeing.
-  if [ "$rebuild" -eq 1 ]; then rebuild_one "$app" | sed 's/^/    /' || rc=1; fi
-  return "$rc"
+  # Never in a pipe: that runs it in a subshell, without the traps that put the
+  # old launcher back, and Ctrl-C there left no launcher at all.
+  [ "$rebuild" -eq 0 ] || rebuild_one "$app"
 }
 
 # What the last doctor in this shell found: how many problems, and how many of
@@ -2254,27 +2264,30 @@ cmd_doctor() {
   if [ "${#launchers[@]}" -gt 0 ]; then
     info ""
     info "${C_BOLD}Profiles${C_RESET}"
-    local findings kind msg failed=0 nl=$'\n'
+    local findings kind msg name failed=0 nl=$'\n'
     for app in "${launchers[@]}"; do
+      shown name "$(bundle_name "$app")"
       findings=$(launcher_findings "$app" "$found")
       # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
       if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
-        if fix_launcher "$app" "$found"; then
-          printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$(bundle_name "$app")" "$(dim "— fixed")"
-        else
-          failed=$((failed+1))
-        fi
+        fix_launcher "$app" "$findings"
         findings=$(launcher_findings "$app" "$found")
+        # Fixed is what is no longer found, whatever the repair said.
+        if [[ $nl$findings == *"${nl}fix"* ]]; then
+          failed=$((failed+1))
+        else
+          printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$name" "$(dim "— fixed")"
+        fi
       fi
       if [ -z "$findings" ]; then
-        [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$(bundle_name "$app")"
+        [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$name"
         continue
       fi
       while IFS="$(printf '\t')" read -r kind msg; do
         [ -n "$kind" ] || continue
         problems=$((problems+1))
         [ "$kind" = "fix" ] && fixable=$((fixable+1))
-        printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$(bundle_name "$app")" "$msg"
+        printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$name" "$msg"
       done <<EOF
 $findings
 EOF
@@ -2861,6 +2874,9 @@ cmd_rename() {
   local app; app=$(launcher_for "$from") || exit 1
   validate_profile_name "$to" || exit 1
   from=$(bundle_name "$app")
+  # Only the symlink would go, and the launcher behind it would open signed out.
+  [ ! -L "$app" ] || die "'$from' is a symlink, not a launcher. Rename the launcher it leads to, or
+    move that launcher back here in its place, then re-run."
 
   local src_app old_data profile badge hex kind=""
   src_app=$(plist_get "$app" "AIdentityTargetApp")
@@ -2892,10 +2908,15 @@ cmd_rename() {
     die "There is already something at $new_app. Pick another name."
   fi
 
-  local new_data="" moved=0
+  local new_data="" moved=0 others="" rc=0 renaming=1   # build_launcher reads renaming
   if [ "$kind" != "main" ]; then
     [ -n "$new_slug" ] || die "Cannot derive a profile directory from '$new_label'."
     new_data="$DATA_ROOT/$new_slug"
+
+    # A copy of the launcher, made in Finder say, opens this folder too. This
+    # search can take seconds, so it comes before the checks: what they find
+    # must still be true when the data is moved.
+    others=$(launchers_sharing "$old_data" "$app") || rc=$?
 
     # Renaming while the app is open would move the directory out from under a
     # live Chromium instance.
@@ -2922,6 +2943,10 @@ cmd_rename() {
       data_is_ours "$old_data" || die "'$from' records a profile directory outside the aidentity
     data root, so renaming it is not safe:
       $old_data"
+      [ "$rc" -ne 1 ] || die "Could not look through every launcher for one that uses the same profile
+    directory, so nothing was renamed. Check that every folder in $APPS_DIR can be read."
+      [ -z "$others" ] || die "Another launcher uses the same profile directory, and would open signed out: $others
+    Remove that launcher first (without --purge, so the data stays), then rename."
       mv "$old_data" "$new_data" || die "Could not move the profile directory to $new_data"
       moved=1
       RENAME_UNDO="$new_data|$old_data"
@@ -2949,7 +2974,7 @@ cmd_rename() {
   # locked file's bundle hollow, without its Info.plist, so it was no longer
   # recognised as ours and rm refused it. A bundle that cannot be moved stays
   # whole and recognisable.
-  if ! [ "$app" -ef "$new_app" ]; then
+  if ! [ "$app" -ef "$new_app" ] && is_our_launcher "$app"; then
     BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-rename.XXXXXX" 2>/dev/null) || BUILD_STAGE=""
     if [ -z "$BUILD_STAGE" ] || ! mv "$app" "$BUILD_STAGE/" 2>/dev/null; then
       _cleanup_stage
@@ -7147,7 +7172,8 @@ USAGE
 
 OLD is the launcher name that 'aidentity list' shows. NEW is the new profile
 name, without the app name. The profile's data folder moves with it, so the
-account stays signed in. It stops if the profile is running.
+account stays signed in. It stops if the profile is running, or if another
+launcher uses the same folder.
 
 EXAMPLES
   aidentity rename "Claude Work" Client

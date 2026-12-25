@@ -32,12 +32,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for each address.
 - `aidentity open` and Enter in the menu say when the app of a profile is
   gone. They said "Opening" and nothing appeared.
+- Ctrl-C during `aidentity doctor --fix` could leave a profile with no
+  launcher. Now the old one comes back.
+- `aidentity rename` refuses when another launcher uses the same data folder,
+  and when the name is a symlink to a launcher. That launcher opened signed
+  out afterwards. Ctrl-C at the end of a rename could leave a second launcher,
+  which opened signed out too. The rename finishes now.
 - When `AIDENTITY_DATA_ROOT` names a folder with other things in it, `prune`
   and the uninstaller leave those alone. They take only the folders that hold
   aidentity's restore record. Before, they moved every folder there that no
   launcher uses to the Trash.
 - An app with a line break in its name is refused. `prune` did not see its
   launcher, and could move the data that the launcher uses.
+- `rm`, `rename` and a rebuild check once more, right before they remove a
+  launcher, that it is still one of ours. Another app that had taken its place
+  could be deleted.
+- `aidentity doctor --fix` says "fixed" only when the problem is gone, and
+  `doctor` no longer offers it for a launcher that it leaves alone.
 - The set-up lines for tab completion work on a Mac with no other shell
   set-up: bash reads `~/.bash_profile` there, and the zsh script starts zsh's
   completion itself when nothing else did.

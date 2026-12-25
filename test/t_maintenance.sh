@@ -134,6 +134,15 @@ answer_late() { # command to run first, answer, then aidentity's arguments
   return 0
 }
 
+# Something else took the launcher's place while rm waited for its answer.
+ai add "$ELECTRON_APP" --profile Swapped
+answer_late 'mv "$APPS/Fake Swapped.app" "$SB/was.app"; make_decoy_app "$APPS/Fake Swapped.app"' yes rm "Fake Swapped"
+assert_rc_nonzero "rm refuses an app that is not a launcher any more" "$RUN_RC" "$RUN_OUT"
+assert_file "and leaves it there" "$APPS/Fake Swapped.app/Contents/Resources/important.txt"
+rm -rf "$APPS/Fake Swapped.app"; mv "$SB/was.app" "$APPS/Fake Swapped.app"
+ai rm "Fake Swapped" --purge -y
+trash_reset
+
 # A launcher made for a listed folder while prune waits — the list says to
 # restore an account first — keeps that folder out of the Trash.
 trash_reset
@@ -191,7 +200,34 @@ assert_contains "it says why" "$RUN_OUT" "The profile was opened while waiting f
 assert_file "and keeps the data" "$DATA/fake-late/Cookies"
 assert_no_dir "nothing went to the Trash" "$SB_TRASH/fake-late"
 ai restore "Fake Late"
-ai rm "Fake Late" --purge -y
+# rename has no question, but its search for other launchers can take seconds.
+printf '#!/bin/sh\ntouch "%s"\n' "$LATE_FLAG" > "$LATE_BIN/mdfind"; chmod +x "$LATE_BIN/mdfind"
+PATH="$LATE_BIN:$PATH" ai rename "Fake Late" Later
+rm -f "$LATE_FLAG"
+assert_rc_nonzero "rename stops when the profile was opened while it searched" "$RUN_RC" "$RUN_OUT"
+assert_contains "it says why" "$RUN_OUT" "is running right now"
+assert_file "and moves nothing" "$DATA/fake-late/Cookies"
+# mv would put the data inside a folder that was made in the meantime.
+printf '#!/bin/sh\nmkdir -p "%s"\n' "$DATA/fake-later" > "$LATE_BIN/mdfind"
+PATH="$LATE_BIN:$PATH" ai rename "Fake Late" Later
+assert_rc_nonzero "and when the new folder appeared" "$RUN_RC" "$RUN_OUT"
+assert_file "it moves nothing then either" "$DATA/fake-late/Cookies"
+rmdir "$DATA/fake-later"
+# A folder that cannot be read counts for more than a Spotlight that is silent.
+mkdir "$APPS/Private"; chmod 000 "$APPS/Private"
+BASH_ENV="$SPOT_BUSY" ai rename "Fake Late" Later
+chmod 755 "$APPS/Private"; rmdir "$APPS/Private"
+assert_rc_nonzero "rename stops when a launcher folder cannot be read" "$RUN_RC" "$RUN_OUT"
+assert_contains "and says so" "$RUN_OUT" "so nothing was renamed"
+assert_file "the data stays" "$DATA/fake-late/Cookies"
+# Another app takes the old launcher's place while the new one is built.
+SWAP_ENV="$SANDBOX/swap-env.sh"
+printf 'function %s { mv "$APPS/Fake Late.app" "$SB/was.app"; mkdir "$APPS/Fake Late.app"; }\n' "$LSREG" > "$SWAP_ENV"
+APPS="$APPS" SB="$SB" BASH_ENV="$SWAP_ENV" ai rename "Fake Late" Later
+assert_rc "rename ends" 0 "$RUN_RC" "$RUN_OUT"
+assert_dir "and leaves that app alone" "$APPS/Fake Late.app"
+rm -rf "$APPS/Fake Late.app" "$SB/was.app"
+ai rm "Fake Later" --purge -y
 # prune asks too, before each folder.
 make_pgrep_stubs
 make_orphan "$BUSY_DATA"
@@ -482,7 +518,24 @@ assert_dir "the old launcher is still there" "$APPS/Fake Intr.app"
 assert_eq "and still points at the session" "$DATA/fake-intr" "$(plist_key "$APPS/Fake Intr.app" AIdentityDataDir)"
 assert_no_dir "no half-built launcher is left" "$APPS/Fake Gone.app"
 assert_eq "no staging folder is left" "0" "$(find "$APPS" -maxdepth 1 -name '.aidentity-*' | wc -l | tr -d ' ')"
-ai rm "Fake Intr" --purge -y
+# Ctrl-C a moment later: this mv has just put the new launcher in its place.
+LAST_STUB="$SANDBOX/stub-last"; mkdir -p "$LAST_STUB"
+printf '%s\n' '#!/bin/sh' '/bin/mv "$@"; rc=$?; for a; do last=$a; done' \
+  "case \"\$last\" in */'Fake Gone.app') : > '$SANDBOX/mv-done'; sleep 2 ;; esac" 'exit $rc' > "$LAST_STUB/mv"
+chmod +x "$LAST_STUB/mv"
+PATH="$LAST_STUB:$PATH" ai_int "$SANDBOX/mv-done" rename "Fake Intr" Gone
+assert_rc "with the new launcher in place, rename finishes in spite of Ctrl-C" 0 "$RUN_RC" "$RUN_OUT"
+assert_file "the session is where the new launcher looks" "$DATA/fake-gone/Cookies"
+assert_dir "the new launcher is there" "$APPS/Fake Gone.app"
+assert_no_dir "and the old one is gone" "$APPS/Fake Intr.app"
+ai rm "Fake Gone" --purge -y
+# And while Launch Services is slow, the last thing it waits for.
+ai add "$ELECTRON_APP" --main
+rm -f "$SANDBOX/ls-asked"
+BASH_ENV="$LS_BUSY" ai_int "$SANDBOX/ls-asked" rename "Fake Main" Original
+assert_rc "also for a main launcher, whose data does not move" 0 "$RUN_RC" "$RUN_OUT"
+assert_no_dir "and the old one is gone too" "$APPS/Fake Main.app"
+ai rm "Fake Original" -y
 
 # Stopped between the two moves of a swap: the old launcher is set aside in the
 # stage, the new one not yet in place. Cleanup must put the old one back.
@@ -494,6 +547,31 @@ RUN_OUT=$("$BASH_BIN" -c '. "$1" >/dev/null 2>&1
 assert_file "cleanup puts a set-aside launcher back" "$APPS/Swap Target.app/Contents/marker"
 assert_no_dir "and then removes the stage" "$SANDBOX/swapstage"
 rm -rf "$APPS/Swap Target.app"
+
+# Ctrl-C at that moment of a real repair, after doctor --fix has moved the old
+# launcher away. This mv waits right after that move.
+SWAP_STUB="$SANDBOX/stub-swap"; SWAP_FLAG="$SANDBOX/swap-flag"
+mkdir -p "$SWAP_STUB"
+printf '%s\n' '#!/bin/sh' '/bin/mv "$@"; rc=$?; for a; do last=$a; done' \
+  "case \"\$last\" in */.previous) : > '$SWAP_FLAG'; sleep 5 ;; esac" 'exit $rc' > "$SWAP_STUB/mv"
+chmod +x "$SWAP_STUB/mv"
+ai add "$ELECTRON_APP" --profile Mend
+rm -f "$DATA/fake-mend/.aidentity-profile.plist" "$SWAP_FLAG"
+PATH="$SWAP_STUB:$PATH" ai_int "$SWAP_FLAG" doctor --fix
+assert_file "the repair was under way" "$SWAP_FLAG"
+assert_rc "Ctrl-C ends doctor --fix" 130 "$RUN_RC" "$RUN_OUT"
+assert_dir "the profile still has its launcher" "$APPS/Fake Mend.app"
+assert_eq "which is whole" "$DATA/fake-mend" "$(plist_key "$APPS/Fake Mend.app" AIdentityDataDir)"
+assert_eq "no staging folder is left" "0" "$(find "$APPS" -maxdepth 1 -name '.aidentity-*' | wc -l | tr -d ' ')"
+ai rm "Fake Mend" --purge -y
+
+# Something else took the launcher's place while the new one was built.
+make_decoy_app "$APPS/Taken.app"
+mkdir -p "$SANDBOX/swapstage/new.app"
+libcall _swap_in "$SANDBOX/swapstage/new.app" "$APPS/Taken.app" "$SANDBOX/swapstage"
+assert_rc_nonzero "an app that is not a launcher is not swapped out" "$RUN_RC" "$RUN_OUT"
+assert_file "it is still there" "$APPS/Taken.app/Contents/Resources/important.txt"
+rm -rf "$APPS/Taken.app" "$SANDBOX/swapstage"
 
 # A symlink to a launcher must not be mistaken for it.
 ai add "$ELECTRON_APP" --profile Aliased

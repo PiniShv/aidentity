@@ -113,6 +113,18 @@ assert_eq "the colour survived" "12A594" "$(plist_key "$APPS/Fake Keep.app" AIde
 ai doctor
 assert_not_contains "after --fix, nothing fixable is left for it" "$RUN_OUT" "Fake Keep —"
 
+# A folder outside the data root is left as it is, so nothing there is fixed.
+ai add "$ELECTRON_APP" --profile Afar
+mkdir -p "$SB/afar"; chmod 755 "$SB/afar"
+/usr/libexec/PlistBuddy -c "Set :AIdentityDataDir $SB/afar" "$APPS/Fake Afar.app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.9.0" "$APPS/Fake Afar.app/Contents/Info.plist"
+ai doctor --fix
+assert_not_contains "doctor --fix does not call fixed what it left alone" "$RUN_OUT" "Fake Afar — fixed"
+assert_contains "it lists the problem" "$RUN_OUT" "Fake Afar — built by aidentity 0.9.0"
+assert_not_contains "and does not offer a repair that it does not make" "$RUN_OUT" "can be fixed with"
+assert_eq "the folder keeps its mode" "755" "$(stat -f '%Lp' "$SB/afar")"
+rm -rf "$APPS/Fake Afar.app" "$DATA/fake-afar" "$SB/afar"
+
 make_electron_app "$SRC/Vanish.app"
 ai add "$SRC/Vanish.app" --profile V
 rm -rf "$SRC/Vanish.app"

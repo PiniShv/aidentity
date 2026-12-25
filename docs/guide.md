@@ -678,9 +678,9 @@ Renames a profile. Its data moves with it, so the account stays signed in.
 aidentity rename "Claude Work" Client
 ```
 
-The second name is the new *account* name. The app name stays first. This example makes `~/Applications/Claude Client.app` and moves the data to `.../profiles/claude-client`. The data moves first and the launcher is rebuilt second. If the rebuild fails, or you interrupt it, the data moves back. A badge you picked by hand stays. A default badge follows the new name.
+The second name is the new *account* name. The app name stays first. This example makes `~/Applications/Claude Client.app` and moves the data to `.../profiles/claude-client`. The data moves first and the launcher is rebuilt second. If the rebuild fails, or you interrupt it, the data moves back. Once the new launcher is in place, the rename finishes even if you interrupt it. A badge you picked by hand stays. A default badge follows the new name.
 
-`rename` refuses while the profile is running, and when the new name is already taken.
+`rename` refuses while the profile is running, and when the new name is already taken. It also refuses when another launcher uses the same data folder, such as a copy made in Finder: that one would open signed out. For the same reason, it does not rename a symlink to a launcher.
 
 ### `aidentity set`
 

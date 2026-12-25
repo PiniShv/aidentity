@@ -5,6 +5,11 @@
 # directory, so nothing is copied and nothing is half-written.
 _swap_in() { # new bundle, destination, staging dir
   if [ -e "$2" ]; then
+    # Asked again: building took a moment, and something else may be there now.
+    if [ -L "$2" ] || ! is_our_launcher "$2"; then
+      warn "Refusing to replace '$(uiw_tilde "$2")' — it was not created by aidentity."
+      return 1
+    fi
     # Set aside under a name no launcher can have (no .app), so a launcher
     # that happens to be called "previous" cannot be moved inside its own
     # replacement.

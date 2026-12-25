@@ -394,8 +394,11 @@ build_launcher() {
   BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
     || { BUILD_STAGE=""; warn "Could not write to $APPS_DIR"; return 1; }
 
+  # Once the renamed launcher is in place, a rename has to finish: stopped then, it
+  # would move the data back and leave that launcher without it.
   _assemble_launcher "$BUILD_STAGE/$label.app" "$src_app" "$profile" "$data_dir" \
       "$label" "$letter" "$hex" "$kind" "$extras" \
+    && { [ -z "${renaming:-}" ] || trap '' INT TERM HUP; } \
     && _swap_in "$BUILD_STAGE/$label.app" "$dst" "$BUILD_STAGE"
   rc=$?
   _cleanup_stage
