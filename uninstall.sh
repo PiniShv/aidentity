@@ -467,7 +467,7 @@ $found" ;;
     else
       blocked=$((blocked + 1))
       warn "Cannot remove $p — you do not have write access to $(dirname "$p")."
-      dim "  Run this yourself if you want it gone:  sudo rm -f $p"
+      dim "  Run this yourself if you want it gone:  sudo rm -f $(printf '%q' "$p")"
     fi
   done <<EOF
 $candidates

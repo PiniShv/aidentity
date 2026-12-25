@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The set-up lines for tab completion work on a Mac with no other shell
   set-up: bash reads `~/.bash_profile` there, and the zsh script starts zsh's
   completion itself when nothing else did.
+- The installer stops instead of replacing a Homebrew copy, or a file called
+  `aidentity` that is something else.
+- The guide takes the uninstaller from the latest release, not from `main`.
 
 ## [1.7.1] - 2026-12-21
 

@@ -1173,7 +1173,7 @@ Use the uninstaller. It removes the launchers and moves the profile data to the 
 `aidentity` has no uninstall command. The uninstaller script removes everything it made, in one go. It is a plain script, like the installer. Download it, [read it](../uninstall.sh) if you like, then run it in Terminal:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/PiniShv/aidentity/main/uninstall.sh
+curl -fsSLO https://github.com/PiniShv/aidentity/releases/latest/download/uninstall.sh
 ```
 
 ```bash
