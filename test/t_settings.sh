@@ -71,6 +71,10 @@ assert_not_contains "setting an earlier value again applies it" \
   "$(cat "$APPS/Fake Merge.app/Contents/MacOS/launcher")" "--lang=fr"
 assert_contains "and says when it applies" "$RUN_OUT" "next time"
 ai set "Fake Merge" --arg "--proxy-server=socks5://127.0.0.1:1080"
+# macOS's grep prints nothing when this variable holds an option it does not know.
+GREP_OPTIONS=-P ai set "Fake Merge" --env TZ=Europe/Berlin
+assert_contains "an old GREP_OPTIONS does not cost a launcher its proxy" \
+  "$(cat "$APPS/Fake Merge.app/Contents/MacOS/launcher")" "--proxy-server=socks5://127.0.0.1:1080"
 ai set "Fake Merge" --arg --no-proxy-server
 assert_not_contains "--no-proxy-server replaces --proxy-server" \
   "$(cat "$APPS/Fake Merge.app/Contents/MacOS/launcher")" "--proxy-server="
