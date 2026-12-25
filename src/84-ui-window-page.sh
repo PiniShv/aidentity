@@ -191,7 +191,8 @@ input[type=text], select {
     var lines = str(text).split("\n"), i, l;
     for (i = 0; i < lines.length; i++) {
       l = lines[i].replace(/^\s*[✓✗!]\s+/, "").trim();
-      if (l) return l.slice(0, 200);
+      // Only this line is shown, so a colon would lead to nothing.
+      if (l) return l.slice(0, 200).replace(/:$/, ".");
     }
     return "";
   }
@@ -654,7 +655,7 @@ input[type=text], select {
     };
   }
   function addDialog(opener) {
-    var apps = Array.isArray(S.st.apps) ? S.st.apps : [], app, name, look;
+    var apps = Array.isArray(S.st.apps) ? S.st.apps : [], app, name, look, orig;
     dialog({
       title: "Add profile", ok: "Add", opener: opener,
       build: function (set) {
@@ -667,6 +668,9 @@ input[type=text], select {
         name = textInput("", 40);
         set.appendChild(field("App", app));
         set.appendChild(field("Profile name, such as Work", name));
+        orig = choice("checkbox", "", "Open my original account instead", "An icon for the account that the app " +
+          "opens now. It needs no name. While a profile runs, the app's own icon only switches to that profile.", false);
+        set.appendChild(orig.row);
         look = lookFields(set, null);
         // The app is chosen already; the name is what a person types.
         return name;
@@ -674,9 +678,10 @@ input[type=text], select {
       words: function (fail) {
         var a = apps[app.selectedIndex], l;
         if (!a) return fail("Choose an app.", app);
-        if (!name.value) return fail("Type a name for the profile.", name);
+        if (!orig.box.checked && !name.value) return fail("Type a name for the profile.", name);
         l = look.read(fail);
-        return l ? ["add", str(a.path), name.value, l.badge, l.color] : null;
+        if (!l) return null;
+        return ["add", str(a.path), name.value, l.badge, l.color].concat(orig.box.checked ? "main" : []);
       }
     });
   }
@@ -715,8 +720,7 @@ input[type=text], select {
         if (p.main) {
           // Nothing of a Main launcher is kept for a restore, and none is needed.
           set.appendChild(el("p", "", "This removes the launcher only. Your original account is not affected."));
-          set.appendChild(el("p", "muted", "To make the launcher again, run in a terminal: aidentity add \"" +
-            str(p.app) + "\" --main"));
+          set.appendChild(el("p", "muted", "You can make it again with Add profile."));
           return;
         }
         if (p.status === "running") {

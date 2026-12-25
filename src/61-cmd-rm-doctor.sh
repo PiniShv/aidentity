@@ -85,9 +85,7 @@ cmd_rm() {
   if [ -f "$data/$RESTORE_RECORD" ]; then
     again="aidentity restore \"$want\""
   else
-    local app_ref; app_ref=$(bundle_name "$target")
-    [ "$(resolve_app "$app_ref" 2>/dev/null)" = "$target" ] || app_ref="$target"
-    again="aidentity add \"$app_ref\" --profile \"$profile\""
+    again="aidentity add \"$(app_ref "$target")\" --profile \"$profile\""
   fi
 
   if [ "$purge" -eq 1 ]; then

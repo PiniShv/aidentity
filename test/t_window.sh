@@ -341,6 +341,17 @@ assert_eq "add with neither leaves both to aidentity" "aidentity add '$SRC/Zed.a
 assert_eq "which gives the first letter as the badge" "P" "$(plist_key "$APPS/Zed Plain.app" AIdentityBadge)"
 act add "$SRC/Zed.app" "" "" ""
 assert_rc "add without a profile name fails" 1 "$RUN_RC" "$RUN_OUT"
+act add "$SRC/Zed.app" "" "" "" main
+assert_eq "add can make the launcher of the original account" "aidentity add '$SRC/Zed.app' --main" "$(shown)"
+assert_eq "and does" "true" "$(plist_key "$APPS/Zed Main.app" AIdentityMain)"
+ai rm "Zed Main" -y
+# "Main" may be taken by a separate profile.
+act add "$SRC/Zed.app" Own "" "" main
+assert_eq "with another name too" "true" "$(plist_key "$APPS/Zed Own.app" AIdentityMain)"
+ai rm "Zed Own" -y
+act add "$SRC/Zed.app" Work "" "" other
+assert_rc_nonzero "any other fifth word is turned down" "$RUN_RC" "$RUN_OUT"
+assert_no_dir "and makes nothing" "$APPS/Zed Work.app"
 act add "$SRC/Zed.app" "Bad!" "" ""
 assert_rc "so does a name aidentity does not take" 1 "$RUN_RC" "$RUN_OUT"
 assert_contains "with aidentity's own reason" "$RUN_OUT" "may only contain"
@@ -684,6 +695,16 @@ cat > "$WIN_DRIVER" <<'DRIVER'
     function () {
       if (!idle()) return false;
       seen.restored = texts(".card .name") + "|" + $1("#removed").hidden;
+      // The original account needs no name.
+      $1("#add").click();
+      all("dialog option").forEach(function (o, i) { if (o.textContent === ODD) dlg().querySelector("select").selectedIndex = i; });
+      all("dialog input[type=checkbox]")[0].click();
+      ok();
+      return true;
+    },
+    function () {
+      if (!idle()) return false;
+      seen.original = (dlg() ? "open" : "closed") + "|" + $1("#cmd").textContent;
       // The sandbox cannot run the app, so one list shows it running: Quit
       // then finds it stopped, and the next list has no Quit button.
       fakeRun = "Fake Alpha";
@@ -784,6 +805,7 @@ if win_ran "the window opens, does a person's work and closes"; then
   assert_eq "focus goes to a card when its own button is gone" "open:Fake Alpha" "$(wo 'd.focus2')"
   assert_eq "Restore brings it back" "$WIN_ODD_APP Delta,Fake Alpha,Fake Gone|true" "$(wo 'd.restored')"
   assert_dir "on the disk too" "$APPS/$WIN_ODD_APP Delta.app"
+  assert_eq "Add needs no name for the original account" "closed|aidentity add '$SRC/$WIN_ODD_APP.app' --main" "$(wo 'd.original')"
   assert_eq "after Quit, its button is gone and focus stays on that card" "open:Fake Alpha" "$(wo 'd.focusQuit')"
   assert_eq "Check finds the folder others can read, and offers Fix" "The check found problems. See below.|false" "$(wo 'd.check')"
   assert_eq "focus goes to Fix" "fix:null" "$(wo 'd.focusCheck')"
@@ -835,7 +857,7 @@ assert_eq "no window program of this run is left" "0" \
 rm -f "$WIN_DRIVER" "$WIN_CANARY" "$SANDBOX/window-host.applescript" "$SANDBOX/window-host.err"
 
 # Leave nothing behind, whatever the window did or did not do.
-for WIN_LEFT in "$WIN_ODD_APP Gamma" "$WIN_ODD_APP Delta" "Fake Alpha" "Fake Gone"; do
+for WIN_LEFT in "$WIN_ODD_APP Gamma" "$WIN_ODD_APP Delta" "$WIN_ODD_APP Main" "Fake Alpha" "Fake Gone"; do
   [ ! -d "$APPS/$WIN_LEFT.app" ] || ai rm "$WIN_LEFT" --purge -y
 done
 ai prune --yes

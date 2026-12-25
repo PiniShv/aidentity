@@ -157,7 +157,8 @@ ui_do_add() {
   ui_screen cmd_add
   i=0
   while [ "$i" -lt "$UI_N" ]; do
-    case "$before" in *"|${UI_L_NAME[$i]}|"*) ;; *) UI_SEL=$i; break ;; esac
+    # add can make a Main launcher too: then the new profile is the one meant.
+    case "$before" in *"|${UI_L_NAME[$i]}|"*) ;; *) UI_SEL=$i; [ "${UI_L_MAIN[$i]}" = 1 ] || break ;; esac
     i=$((i + 1))
   done
 }

@@ -18,8 +18,21 @@ assert_dir "the typed name is used" "$APPS/Fake Typed.app"
 ai_tty 'bad/name\nRetyped\n' add "$ELECTRON_APP"
 assert_contains "a refused name says why" "$RUN_OUT" "may only contain"
 assert_dir "a refused name is asked for again" "$APPS/Fake Retyped.app"
-ai rm "Fake Typed" --purge -y
-ai rm "Fake Retyped" --purge -y
+assert_contains "add asks about the original account too" "$RUN_OUT" "Add a 'Fake Main' launcher"
+assert_no_dir "no answer builds nothing for it" "$APPS/Fake Main.app"
+ai_tty 'Third\ny\n' add "$ELECTRON_APP"
+assert_eq "a yes builds its launcher" "true" "$(plist_key "$APPS/Fake Main.app" AIdentityMain)"
+ai_tty 'Fourth\n' add "$ELECTRON_APP"
+assert_dir "the next add makes its profile" "$APPS/Fake Fourth.app"
+assert_not_contains "and does not ask again" "$RUN_OUT" "Fake Main"
+ai rm "Fake Main" -y
+ai add "$ELECTRON_APP" --profile Fifth
+assert_contains "without questions, add prints the command for the original account" "$RUN_OUT" 'aidentity add "Fake" --main'
+make_electron_app "$SB/far/Afar.app"
+ai add "$SB/far/Afar.app" --profile Sixth
+assert_contains "with the app's path, when its name alone does not find it" "$RUN_OUT" "aidentity add \"$SB/far/Afar.app\" --main"
+ai rm "Afar Sixth" --purge -y; rm -rf "$SB/far"
+for p in Typed Retyped Third Fourth Fifth; do ai rm "Fake $p" --purge -y; done
 
 
 group "a name that was meant, and a folder that was here"
@@ -56,6 +69,10 @@ group "setup survives a typo, and offers a main launcher"
 libcall list_compatible_apps
 FAKE_IDX=$(printf '%s\n' "$RUN_OUT" | grep -n -x -F "$ELECTRON_APP" | cut -d: -f1)
 assert_nonempty "the fake Electron app is in the walkthrough menu" "$FAKE_IDX"
+ai_tty "${FAKE_IDX}\ny\n" add --profile Picked
+assert_dir "add asks which app when only the name is given" "$APPS/Fake Picked.app"
+assert_dir "and then offers the original account as well" "$APPS/Fake Main.app"
+ai rm "Fake Picked" --purge -y; ai rm "Fake Main" -y
 
 ai_tty "y\nabc\n0\n${FAKE_IDX}\nWizard\nn\nn\nn\n" setup
 assert_rc "setup finishes after typos at the menu" 0 "$RUN_RC" "$RUN_OUT"
