@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The letter on a light badge, such as yellow or white, is black. A white one
+  could not be read.
+
 ### Fixed
 
 - `aidentity update` works again for people who share an internet address with

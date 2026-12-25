@@ -546,7 +546,9 @@ function badge(inPath, outPath, letter, hex) {
 
   var attrs = $.NSMutableDictionary.dictionary;
   attrs.setObjectForKey($.NSFont.boldSystemFontOfSize(d * 0.60), "NSFont");
-  attrs.setObjectForKey($.NSColor.whiteColor, "NSColor");
+  // White cannot be read on a light colour, yellow included.
+  var light = 0.299 * r + 0.587 * g + 0.114 * b > 0.59;
+  attrs.setObjectForKey(light ? $.NSColor.blackColor : $.NSColor.whiteColor, "NSColor");
   var s = $.NSString.alloc.initWithUTF8String(letter);
   var ts = s.sizeWithAttributes(attrs);
   s.drawAtPointWithAttributes({x: x + (d - ts.width)/2, y: y + (d - ts.height)/2}, attrs);
@@ -4599,13 +4601,14 @@ ui_size() {
   UI_ROWS=$r; UI_COLS=$c
 }
 
-# Six hex digits -> UI_IDX, the nearest colour of the 256-colour cube. Plain
+# Six hex digits -> UI_IDX, the nearest colour of the 256-colour cube, and
+# UI_INK, the code for a letter that can be read on it, as in the icon. Plain
 # 256-colour codes, because Terminal.app does not draw 24-bit ones.
 # LC_ALL=C: in a UTF-8 locale, fullwidth digits passed the pattern and
 # $((16#…)) then stopped the menu with an error.
 ui_idx256() {
   local LC_ALL=C
-  UI_IDX=""
+  UI_IDX=""; UI_INK=97
   case "$1" in
     [0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) ;;
     *) return 1 ;;
@@ -4613,6 +4616,7 @@ ui_idx256() {
   local r g b
   r=$((16#${1:0:2})); g=$((16#${1:2:2})); b=$((16#${1:4:2}))
   UI_IDX=$((16 + 36 * ((r * 5 + 127) / 255) + 6 * ((g * 5 + 127) / 255) + (b * 5 + 127) / 255))
+  [ $(((r * 299 + g * 587 + b * 114) / 1000)) -le 150 ] || UI_INK="38;5;16"
 }
 
 # $1 cut to $2 columns, with "…" where it was cut, and padded to exactly $2.
@@ -4725,7 +4729,7 @@ ui_load() {
   fi
   UI_WANT=""; UI_DIRSIG=""; UI_MAXNAME=0
   UI_L_APP=(); UI_L_NAME=(); UI_L_TARGET=(); UI_L_DATA=(); UI_L_MAIN=()
-  UI_L_BADGE=(); UI_L_IDX=(); UI_L_STATUS=()
+  UI_L_BADGE=(); UI_L_IDX=(); UI_L_INK=(); UI_L_STATUS=()
   # The names ui_sync compares, taken before the launchers are read: one that
   # comes in between then shows on the next refresh, not never.
   for app in "$APPS_DIR"/*.app; do UI_DIRSIG="$UI_DIRSIG|$app"; done
@@ -4736,7 +4740,7 @@ ui_load() {
     [ "${#badge}" -le 1 ] || badge=$(first_char "$badge")
     ui_idx256 "$(launcher_color "$app" "${LR_NAME[$n]}")" || true
     UI_L_APP[n]=$app; UI_L_NAME[n]=${LR_NAME[$n]}; UI_L_TARGET[n]=${LR_TARGET[$n]}
-    UI_L_DATA[n]=${LR_DATA[$n]}; UI_L_MAIN[n]=${LR_MAIN[$n]}; UI_L_IDX[n]=$UI_IDX
+    UI_L_DATA[n]=${LR_DATA[$n]}; UI_L_MAIN[n]=${LR_MAIN[$n]}; UI_L_IDX[n]=$UI_IDX; UI_L_INK[n]=$UI_INK
     shown badge "$badge"; UI_L_BADGE[n]=$badge
     [ "${#LR_NAME[$n]}" -le "$UI_MAXNAME" ] || UI_MAXNAME=${#LR_NAME[$n]}
     n=$((n + 1))
@@ -4798,7 +4802,7 @@ ui_row() { # index, selected
     else
       b=${UI_L_BADGE[$i]}
       if [ -n "${UI_L_IDX[$i]}" ] && [ -n "$C_RESET" ]; then
-        bs="${rev_off}${UI_ESC}[48;5;${UI_L_IDX[$i]}m${UI_ESC}[1;97m ${b} ${off}     "
+        bs="${rev_off}${UI_ESC}[48;5;${UI_L_IDX[$i]}m${UI_ESC}[1;${UI_L_INK[$i]}m ${b} ${off}     "
       else
         bs="[${b}]     "
       fi

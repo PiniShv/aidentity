@@ -769,12 +769,18 @@ function h(tag,attrs,kids){
   if(attrs)for(k in attrs){
     v=attrs[k];if(v==null||v===false)continue;
     if(k==='text')el.textContent=v;
-    else if(k==='c')el.style.setProperty('--c',v);
+    else if(k==='c')paint(el,v);
     else if(k.slice(0,2)==='on')el.addEventListener(k.slice(2),v);
     else el.setAttribute(k,v===true?'':v);
   }
   if(kids)[].concat(kids).forEach(function(c){if(c!=null&&c!==false)el.appendChild(typeof c==='string'?d.createTextNode(c):c)});
   return el;
+}
+/* A badge's colour, and a black letter where white cannot be read, as aidentity draws it. */
+function paint(el,c){
+  var n=parseInt(c.slice(1),16);
+  el.style.setProperty('--c',c);
+  el.style.color=(299*(n>>16)+587*(n>>8&255)+114*(n&255))/255000>.59?'#000':'';
 }
 function icon(name){
   var ns='http://www.w3.org/2000/svg',s=d.createElementNS(ns,'svg'),u=d.createElementNS(ns,'use');
@@ -1122,9 +1128,9 @@ function refresh(){
       row.className='row'+(x.err||x.cerr?' bad':x.warn?' soft':'');
       row.setAttribute('aria-label',x.label);
       $('rm-'+rid).setAttribute('aria-label','Remove '+x.label);
-      var mb=$('mb-'+rid);mb.textContent=x.badge;mb.style.setProperty('--c','#'+(x.hex||'6B7280'));
+      var mb=$('mb-'+rid);mb.textContent=x.badge;paint(mb,'#'+(x.hex||'6B7280'));
       var cu=$('cu-'+rid),ch=HEX.test(x.r.hex)?x.r.hex.replace('#',''):'';
-      cu.classList.toggle('set',!!ch);if(ch)cu.style.setProperty('--c','#'+ch);
+      cu.classList.toggle('set',!!ch);if(ch)paint(cu,'#'+ch);
     });
   });
   renderPreview(groups);

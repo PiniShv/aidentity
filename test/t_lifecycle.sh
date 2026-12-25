@@ -616,6 +616,16 @@ if [ -f "$SYSTEM_ICNS" ]; then
     "$APPS/Icony Iconed.app/Contents/Resources/icon.icns"
   ai rm "Icony Iconed" --purge -y
   assert_rc "the icon profile is removed cleanly" 0 "$RUN_RC" "$RUN_OUT"
+  # The letter can be read on a light badge as well.
+  badge_ink() { # colour -> the pixel in the middle of the badge, which an "I" covers
+    ai add "$ICON_APP" --profile Ink --badge I --color "$1"
+    sips -s format bmp -c 1 1 --cropOffset 384 384 "$APPS/Icony Ink.app/Contents/Resources/icon.icns" \
+      --out "$SANDBOX/ink.bmp" >/dev/null 2>&1
+    tail -c 4 "$SANDBOX/ink.bmp" | od -An -tx1 | tr -d ' \n'
+  }
+  assert_eq "the letter is black on yellow" "000000ff" "$(badge_ink yellow)"
+  assert_eq "and white on blue" "ffffffff" "$(badge_ink blue)"
+  ai rm "Icony Ink" --purge -y
   # The icon is made in a folder getconf names for this account, so TMPDIR
   # plays no part. Here TMPDIR names a folder that does not exist, and getconf
   # is the real one.
@@ -638,7 +648,7 @@ if [ -f "$SYSTEM_ICNS" ]; then
   ai rm "Icony Nofolder" --purge -y
 else
   for t in "add succeeds for an app that has an icon" "the launcher ends up with an icon" \
-           "the icon profile is removed cleanly" \
+           "the icon profile is removed cleanly" "the letter is black on yellow" "and white on blue" \
            "add works when TMPDIR names a folder that does not exist" "and still builds the badged icon" \
            "add still works when getconf names no folder" "and says it uses the app's own icon" \
            "the launcher has the app's own icon" "and nothing is made in the folder add ran in"; do
