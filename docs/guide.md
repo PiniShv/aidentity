@@ -952,9 +952,8 @@ Afterwards, your launchers keep working. To rebuild the ones made by an older ve
 
 Good to know:
 
-- **It contacts two hosts:** `api.github.com`, to read the tag, and `raw.githubusercontent.com`, to download the files (not with `--check`). It sends nothing about your profiles or your apps, only what any HTTPS request sends, such as your IP address.
+- **It contacts two hosts:** `github.com`, to read the tag, and `raw.githubusercontent.com`, to download the files (not with `--check`). It sends nothing about your profiles or your apps, only what any HTTPS request sends, such as your IP address.
 - **It does not read your `~/.curlrc`,** so a setting there cannot turn off certificate checks. If you reach the internet through a proxy, set it in the environment, for example `https_proxy=http://proxy.example:8080`.
-- **GitHub limits how many requests one IP address can make without signing in.** If you hit the limit, `update` fails and changes nothing. Try again later.
 - **The checksum comes from the same repository as the script.** It catches a damaged, cut-off or swapped download, but not a compromise of the repository itself. The Homebrew formula pins a checksum reviewed at release time, so Homebrew is the stronger channel. For the signed provenance of a release file, see [Check it yourself](#check-it-yourself).
 
 [SECURITY.md](../SECURITY.md) lists the same checks, and what is in and out of scope.

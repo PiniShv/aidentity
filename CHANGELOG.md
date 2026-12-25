@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `aidentity update` works again for people who share an internet address with
+  many others. It asked GitHub in a way that has a limit of requests per hour
+  for each address.
+
 ## [1.7.1] - 2026-12-21
 
 ### Changed

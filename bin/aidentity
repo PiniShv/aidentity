@@ -4293,7 +4293,7 @@ version_newer() { # a, b (both x.y.z) -> true when a is newer than b
   return 1
 }
 
-# Where releases come from: the GitHub API for the latest tag, raw files for
+# Where releases come from: the release page for the latest tag, raw files for
 # the download. Fixed: no setting can point update anywhere else.
 #
 # Copies already installed check every later release with their own fixed
@@ -4303,19 +4303,8 @@ version_newer() { # a, b (both x.y.z) -> true when a is newer than b
 # want #! on the first line, a file that passes bash -n, and main "$@" as the
 # last line. A release that breaks any of these can never be installed by
 # their `aidentity update`. scripts/guards.sh checks all of them.
-UPDATE_API="https://api.github.com/repos/PiniShv/aidentity"
+UPDATE_LATEST="https://github.com/PiniShv/aidentity/releases/latest"
 UPDATE_RAW="https://raw.githubusercontent.com/PiniShv/aidentity"
-
-# The tag of the latest release, from the API's JSON. grep, because jq is not
-# on a stock Mac. Text in the release notes cannot pose as this key: a quote
-# inside a JSON string is always escaped, so it never matches '"tag_name"'.
-latest_tag() { # json file
-  local tag
-  tag=$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "$1" 2>/dev/null | head -n 1 \
-        | sed 's/.*"\([^"]*\)"$/\1/')
-  is_release_tag "$tag" || return 1
-  printf '%s' "$tag"
-}
 
 # The real file behind this running copy: symlinks followed (a Homebrew link
 # points into its Cellar) and its folder resolved with cd -P. Fails when there
@@ -4421,11 +4410,15 @@ cmd_update() {
     || { UPDATE_TMP=""; die "Could not create a temporary folder."; }
 
   info "Checking for the latest release of aidentity …"
-  https_fetch "$UPDATE_API/releases/latest" "$UPDATE_TMP/release.json" 1048576 \
-      -H 'Accept: application/vnd.github+json' \
+  # GitHub sends that address on to the latest release's own page, and the
+  # page's address ends in the tag. Its API names the tag too, but it answers
+  # only 60 requests an hour from one internet address, so update failed for
+  # people who share one.
+  tag=$(https_fetch "$UPDATE_LATEST" /dev/null 1048576 --head --write-out '%{url_effective}') \
     || die "Could not get the latest release from GitHub (curl's reason is above).
     Check your internet connection, or try again later. Nothing was changed."
-  tag=$(latest_tag "$UPDATE_TMP/release.json") \
+  tag="${tag#*/releases/tag/}"
+  is_release_tag "$tag" \
     || die "GitHub's answer did not name a valid release (a tag like v1.4.0). Nothing was changed."
   new="${tag#v}"
 
