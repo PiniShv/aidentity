@@ -374,6 +374,14 @@ EOF
   return 1
 }
 
+# An app as a printed command names it: by its name, or by its path when the
+# name alone does not find it.
+app_ref() { # app
+  local name; name=$(bundle_name "$1")
+  [ "$(resolve_app "$name" 2>/dev/null)" = "$1" ] || name=$1
+  printf '%s' "$name"
+}
+
 # Where to look for installed apps, colon-separated.
 #
 # Overridable so the test suite and the documentation recording run against
@@ -2023,9 +2031,7 @@ cmd_rm() {
   if [ -f "$data/$RESTORE_RECORD" ]; then
     again="aidentity restore \"$want\""
   else
-    local app_ref; app_ref=$(bundle_name "$target")
-    [ "$(resolve_app "$app_ref" 2>/dev/null)" = "$target" ] || app_ref="$target"
-    again="aidentity add \"$app_ref\" --profile \"$profile\""
+    again="aidentity add \"$(app_ref "$target")\" --profile \"$profile\""
   fi
 
   if [ "$purge" -eq 1 ]; then
@@ -2357,7 +2363,7 @@ EOF
 # -------------------------------------------------- commands: add, setup --
 
 cmd_add() {
-  local app_arg="" profile="" badge="" color="" seed=0 no_badge=0 main=0 extras=""
+  local app_arg="" profile="" badge="" color="" seed=0 no_badge=0 main=0 extras="" main_declined=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -2387,6 +2393,7 @@ cmd_add() {
     have_tty || die "No app given. Usage: aidentity add \"<app>\" --profile \"<name>\""
     app_arg=$(pick_app) || exit 1
     info ""
+    main_declined="|"
   fi
 
   if [ "$main" -eq 1 ]; then
@@ -2402,10 +2409,12 @@ cmd_add() {
       profile=$(ask 'Name this account (e.g. Work, Personal, Client): ') || exit 1
       validate_profile_name "$profile" && break
     done
-    app_arg="$src_app"
+    app_arg="$src_app"; main_declined="|"
   fi
 
   create_profile "$app_arg" "$profile" "$badge" "$color" "$seed" "$no_badge" "$main" "$extras" || exit 1
+  # Someone who answers questions is asked this one too, as in the walkthrough.
+  [ -z "$main_declined" ] || offer_main_launcher "$app_arg" "$no_badge"
 }
 
 # Resolve and vet the app a launcher would open. Prints its bundle path, or
@@ -2515,7 +2524,7 @@ create_profile() {
         warn "'$label' already opens your original account. Pick another profile name."
       else
         warn "'$label' is already a separate profile. Pick another name for the original account:
-      aidentity add \"$(bundle_name "$src_app")\" --main --profile Original"
+      aidentity add \"$(app_ref "$src_app")\" --main --profile Original"
       fi
       return 1
     fi
@@ -2663,6 +2672,11 @@ create_profile() {
   printf '  3. Keep it handy: drag %s from Finder onto your Dock.\n' "$(basename "$dst")"
   info ""
   dim "  Nothing to re-run when the app updates — the launcher holds no copy of it."
+  # With main_declined set, offer_main_launcher asks about it next.
+  if [ -z "${main_declined:-}" ] && ! main_launcher_for "$src_app" >/dev/null; then
+    dim "  While a profile is running, clicking $app_name.app only switches to that profile."
+    dim "  An icon for your original account:  aidentity add \"$(app_ref "$src_app")\" --main"
+  fi
   return 0
 }
 
@@ -2746,13 +2760,13 @@ cmd_setup() {
   fi
 }
 
-# Offered in the walkthrough after an app's first new profile, until the app
-# has a main launcher or the person says no. While any profile runs, macOS
+# Offered by add and the walkthrough after an app's first new profile, until the
+# app has a main launcher or the person says no. While any profile runs, macOS
 # treats it as the app itself, so clicking the app switches to that profile
 # instead of opening the original account. A --main launcher always opens the
-# original. A "no" is remembered for the rest of the walkthrough in
-# cmd_setup's main_declined (bash locals are visible to the functions a
-# function calls).
+# original. A "no" is remembered for the rest of the walkthrough in the
+# caller's main_declined (bash locals are visible to the functions a function
+# calls).
 offer_main_launcher() {
   local src_app="$1" nb="$2" name
   name=$(bundle_name "$src_app")
@@ -2764,7 +2778,7 @@ offer_main_launcher() {
   if confirm "Add a '$name Main' launcher that always opens your original account?" y; then
     info ""
     create_profile "$src_app" "Main" "" "" 0 "$nb" 1 \
-      || warn "Skipped. Add it later with: aidentity add \"$name\" --main"
+      || warn "Skipped. Add it later with: aidentity add \"$(app_ref "$src_app")\" --main"
   else
     main_declined="${main_declined:-|}$src_app|"
   fi
@@ -5274,7 +5288,8 @@ ui_do_add() {
   ui_screen cmd_add
   i=0
   while [ "$i" -lt "$UI_N" ]; do
-    case "$before" in *"|${UI_L_NAME[$i]}|"*) ;; *) UI_SEL=$i; break ;; esac
+    # add can make a Main launcher too: then the new profile is the one meant.
+    case "$before" in *"|${UI_L_NAME[$i]}|"*) ;; *) UI_SEL=$i; [ "${UI_L_MAIN[$i]}" = 1 ] || break ;; esac
     i=$((i + 1))
   done
 }
@@ -5793,10 +5808,12 @@ uiw_do() { # verb, then its words
         purge) uiw_run rm "$1" --purge --yes ;;
         *) uiw_bad ;;
       esac ;;
-    add) # app (its path: two apps can share a name), profile name, badge, colour
-      [ $# -eq 4 ] || uiw_bad
+    add) # app (its path: two apps can share a name), profile name, badge, colour;
+         # then "main" for the app's original account, which needs no name
+      [ $# -eq 4 ] || { [ $# -eq 5 ] && [ "$5" = main ]; } || uiw_bad
       case "$1" in /*) ;; *) uiw_bad ;; esac
-      look=("$1" --profile "$2")
+      look=("$1"); [ $# -eq 4 ] || look=("$1" --main)
+      { [ $# -eq 5 ] && [ -z "$2" ]; } || look=("${look[@]}" --profile "$2")
       case "$3" in '') ;; none) look=("${look[@]}" --no-badge) ;; *) look=("${look[@]}" --badge "$3") ;; esac
       [ -z "$4" ] || look=("${look[@]}" --color "$4")
       uiw_run add "${look[@]}" ;;
@@ -6458,7 +6475,8 @@ input[type=text], select {
     var lines = str(text).split("\n"), i, l;
     for (i = 0; i < lines.length; i++) {
       l = lines[i].replace(/^\s*[✓✗!]\s+/, "").trim();
-      if (l) return l.slice(0, 200);
+      // Only this line is shown, so a colon would lead to nothing.
+      if (l) return l.slice(0, 200).replace(/:$/, ".");
     }
     return "";
   }
@@ -6921,7 +6939,7 @@ input[type=text], select {
     };
   }
   function addDialog(opener) {
-    var apps = Array.isArray(S.st.apps) ? S.st.apps : [], app, name, look;
+    var apps = Array.isArray(S.st.apps) ? S.st.apps : [], app, name, look, orig;
     dialog({
       title: "Add profile", ok: "Add", opener: opener,
       build: function (set) {
@@ -6934,6 +6952,9 @@ input[type=text], select {
         name = textInput("", 40);
         set.appendChild(field("App", app));
         set.appendChild(field("Profile name, such as Work", name));
+        orig = choice("checkbox", "", "Open my original account instead", "An icon for the account that the app " +
+          "opens now. It needs no name. While a profile runs, the app's own icon only switches to that profile.", false);
+        set.appendChild(orig.row);
         look = lookFields(set, null);
         // The app is chosen already; the name is what a person types.
         return name;
@@ -6941,9 +6962,10 @@ input[type=text], select {
       words: function (fail) {
         var a = apps[app.selectedIndex], l;
         if (!a) return fail("Choose an app.", app);
-        if (!name.value) return fail("Type a name for the profile.", name);
+        if (!orig.box.checked && !name.value) return fail("Type a name for the profile.", name);
         l = look.read(fail);
-        return l ? ["add", str(a.path), name.value, l.badge, l.color] : null;
+        if (!l) return null;
+        return ["add", str(a.path), name.value, l.badge, l.color].concat(orig.box.checked ? "main" : []);
       }
     });
   }
@@ -6982,8 +7004,7 @@ input[type=text], select {
         if (p.main) {
           // Nothing of a Main launcher is kept for a restore, and none is needed.
           set.appendChild(el("p", "", "This removes the launcher only. Your original account is not affected."));
-          set.appendChild(el("p", "muted", "To make the launcher again, run in a terminal: aidentity add \"" +
-            str(p.app) + "\" --main"));
+          set.appendChild(el("p", "muted", "You can make it again with Add profile."));
           return;
         }
         if (p.status === "running") {

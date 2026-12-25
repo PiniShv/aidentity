@@ -549,6 +549,11 @@ assert_contains "it lists the apps the way add does" "$RUN_OUT" "Which app needs
 assert_dir "and creates the launcher" "$APPS/Fake Wizzy.app"
 assert_contains "the new launcher is selected" "$(ui_frame)" "▸ ○ Fake Wizzy"
 ai rm "Fake Wizzy" --purge -y
+ai rm "Fake Main" -y
+ui_run_menu 24 100 "a${UI_IDX}\\nWizzy\\ny\\n q"
+assert_dir "a yes to the original account makes its launcher too" "$APPS/Fake Main.app"
+assert_contains "and the new profile is still the one selected" "$(ui_frame)" "▸ ○ Fake Wizzy"
+ai rm "Fake Wizzy" --purge -y
 
 # --- statuses refresh by themselves
 

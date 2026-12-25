@@ -94,6 +94,14 @@ EOF
   return 1
 }
 
+# An app as a printed command names it: by its name, or by its path when the
+# name alone does not find it.
+app_ref() { # app
+  local name; name=$(bundle_name "$1")
+  [ "$(resolve_app "$name" 2>/dev/null)" = "$1" ] || name=$1
+  printf '%s' "$name"
+}
+
 # Where to look for installed apps, colon-separated.
 #
 # Overridable so the test suite and the documentation recording run against

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `aidentity add` and the window can make the icon for your original account.
+  When `add` asks you questions, it offers that icon after the first profile
+  of an app. When it does not, it prints the command. In the window, choose
+  Add profile, then "Open my original account instead".
 - When no launcher has the name you typed, the message suggests the ones you
   may mean. `aidentity open Work` names `Claude Work`.
 - A launcher that this version builds shows a message when its app is gone, with

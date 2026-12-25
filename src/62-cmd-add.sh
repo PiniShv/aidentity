@@ -1,7 +1,7 @@
 # -------------------------------------------------- commands: add, setup --
 
 cmd_add() {
-  local app_arg="" profile="" badge="" color="" seed=0 no_badge=0 main=0 extras=""
+  local app_arg="" profile="" badge="" color="" seed=0 no_badge=0 main=0 extras="" main_declined=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -31,6 +31,7 @@ cmd_add() {
     have_tty || die "No app given. Usage: aidentity add \"<app>\" --profile \"<name>\""
     app_arg=$(pick_app) || exit 1
     info ""
+    main_declined="|"
   fi
 
   if [ "$main" -eq 1 ]; then
@@ -46,10 +47,12 @@ cmd_add() {
       profile=$(ask 'Name this account (e.g. Work, Personal, Client): ') || exit 1
       validate_profile_name "$profile" && break
     done
-    app_arg="$src_app"
+    app_arg="$src_app"; main_declined="|"
   fi
 
   create_profile "$app_arg" "$profile" "$badge" "$color" "$seed" "$no_badge" "$main" "$extras" || exit 1
+  # Someone who answers questions is asked this one too, as in the walkthrough.
+  [ -z "$main_declined" ] || offer_main_launcher "$app_arg" "$no_badge"
 }
 
 # Resolve and vet the app a launcher would open. Prints its bundle path, or
@@ -159,7 +162,7 @@ create_profile() {
         warn "'$label' already opens your original account. Pick another profile name."
       else
         warn "'$label' is already a separate profile. Pick another name for the original account:
-      aidentity add \"$(bundle_name "$src_app")\" --main --profile Original"
+      aidentity add \"$(app_ref "$src_app")\" --main --profile Original"
       fi
       return 1
     fi
@@ -307,6 +310,11 @@ create_profile() {
   printf '  3. Keep it handy: drag %s from Finder onto your Dock.\n' "$(basename "$dst")"
   info ""
   dim "  Nothing to re-run when the app updates — the launcher holds no copy of it."
+  # With main_declined set, offer_main_launcher asks about it next.
+  if [ -z "${main_declined:-}" ] && ! main_launcher_for "$src_app" >/dev/null; then
+    dim "  While a profile is running, clicking $app_name.app only switches to that profile."
+    dim "  An icon for your original account:  aidentity add \"$(app_ref "$src_app")\" --main"
+  fi
   return 0
 }
 
@@ -390,13 +398,13 @@ cmd_setup() {
   fi
 }
 
-# Offered in the walkthrough after an app's first new profile, until the app
-# has a main launcher or the person says no. While any profile runs, macOS
+# Offered by add and the walkthrough after an app's first new profile, until the
+# app has a main launcher or the person says no. While any profile runs, macOS
 # treats it as the app itself, so clicking the app switches to that profile
 # instead of opening the original account. A --main launcher always opens the
-# original. A "no" is remembered for the rest of the walkthrough in
-# cmd_setup's main_declined (bash locals are visible to the functions a
-# function calls).
+# original. A "no" is remembered for the rest of the walkthrough in the
+# caller's main_declined (bash locals are visible to the functions a function
+# calls).
 offer_main_launcher() {
   local src_app="$1" nb="$2" name
   name=$(bundle_name "$src_app")
@@ -408,7 +416,7 @@ offer_main_launcher() {
   if confirm "Add a '$name Main' launcher that always opens your original account?" y; then
     info ""
     create_profile "$src_app" "Main" "" "" 0 "$nb" 1 \
-      || warn "Skipped. Add it later with: aidentity add \"$name\" --main"
+      || warn "Skipped. Add it later with: aidentity add \"$(app_ref "$src_app")\" --main"
   else
     main_declined="${main_declined:-|}$src_app|"
   fi

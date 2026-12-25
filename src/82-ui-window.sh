@@ -282,10 +282,12 @@ uiw_do() { # verb, then its words
         purge) uiw_run rm "$1" --purge --yes ;;
         *) uiw_bad ;;
       esac ;;
-    add) # app (its path: two apps can share a name), profile name, badge, colour
-      [ $# -eq 4 ] || uiw_bad
+    add) # app (its path: two apps can share a name), profile name, badge, colour;
+         # then "main" for the app's original account, which needs no name
+      [ $# -eq 4 ] || { [ $# -eq 5 ] && [ "$5" = main ]; } || uiw_bad
       case "$1" in /*) ;; *) uiw_bad ;; esac
-      look=("$1" --profile "$2")
+      look=("$1"); [ $# -eq 4 ] || look=("$1" --main)
+      { [ $# -eq 5 ] && [ -z "$2" ]; } || look=("${look[@]}" --profile "$2")
       case "$3" in '') ;; none) look=("${look[@]}" --no-badge) ;; *) look=("${look[@]}" --badge "$3") ;; esac
       [ -z "$4" ] || look=("${look[@]}" --color "$4")
       uiw_run add "${look[@]}" ;;
