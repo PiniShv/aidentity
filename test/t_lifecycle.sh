@@ -127,7 +127,7 @@ assert_rc "list exits 0 with a profile present" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "list shows the launcher name" "$RUN_OUT" "Fake Work"
 assert_contains "list shows the profile name" "$RUN_OUT" "Work"
 assert_contains "list shows where the data lives" "$RUN_OUT" "$PROFILE_DATA"
-assert_contains "a fresh profile is reported as signed out" "$RUN_OUT" "signed out"
+assert_contains "a fresh profile is reported as not opened yet" "$RUN_OUT" "not opened yet"
 
 ai doctor
 assert_contains "doctor counts profiles" "$RUN_OUT" "profiles"

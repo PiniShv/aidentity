@@ -169,12 +169,14 @@ USAGE
   aidentity list [options]
 
 For each profile it shows the app, the profile name, where its data lives and
-its status: running, in use, signed out / new, app missing or not running.
+its status: running, not running, not opened yet or app missing.
 
 OPTIONS
   --json               Print one JSON array instead, with an object for each
                        launcher, for scripts. Variables are listed by name,
-                       never by value.
+                       never by value. Its status words are older and stay:
+                       "in use" is not running, "signed out / new" is not
+                       opened yet.
 
 EXAMPLES
   aidentity list

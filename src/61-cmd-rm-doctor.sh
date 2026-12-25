@@ -15,7 +15,7 @@ cmd_rm() {
   [ -n "$want" ] || die "Usage: aidentity rm \"<profile>\" [--purge]"
 
   local app="$APPS_DIR/$want.app"
-  [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
+  [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
 
   # Read everything needed afterwards now — the launcher is about to go.
@@ -172,7 +172,7 @@ launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
     d=$(plist_get "$app" "AIdentityDataDir")
     [ -n "$d" ] || continue
     [ "$d" = "$1" ] || { [ -n "$id" ] && [ "$(dir_id "$d")" = "$id" ]; } || continue
-    [ "${app%/*}" = "$APPS_DIR" ] && app=$(bundle_name "$app")
+    if [ "${app%/*}" = "$APPS_DIR" ]; then app=$(bundle_name "$app"); else app=$(uiw_tilde "$app"); fi
     names="${names:+$names, }$app"
   done <<EOF
 $list
@@ -232,7 +232,7 @@ launcher_findings() { # launcher, launcher list
       printf '%s%sits app moved; a rebuild finds it again\n' "$can" "$tab"
     else
       can=warn
-      printf 'warn%sits app is gone: %s — reinstall it, then: aidentity rebuild "%s"\n' "$tab" "$src" "$label"
+      printf 'warn%sits app is gone: %s — reinstall it, then: aidentity rebuild "%s"\n' "$tab" "$(uiw_tilde "$src")" "$label"
     fi
   elif ! is_chromium_app "$src"; then
     printf 'warn%s%s no longer looks like a Chromium or Electron app\n' "$tab" "$(bundle_name "$src")"
@@ -248,7 +248,7 @@ launcher_findings() { # launcher, launcher list
     printf 'warn%sit records no profile folder\n' "$tab"; return 0
   fi
   if ! data_is_ours "$data"; then
-    printf 'warn%sits profile folder is outside the aidentity data folder: %s\n' "$tab" "$data"; return 0
+    printf 'warn%sits profile folder is outside the aidentity data folder: %s\n' "$tab" "$(uiw_tilde "$data")"; return 0
   fi
   # Renaming is the fix, and the new name is the user's to choose.
   if is_vscode_family "$src"; then
@@ -317,12 +317,13 @@ cmd_doctor() {
   printf '  aidentity           %s\n' "$AIDENTITY_VERSION"
   printf '  bash                %s\n' "${BASH_VERSION:-unknown}"
 
+  local dir; dir=$(uiw_tilde "$APPS_DIR")
   if [ -d "$APPS_DIR" ] && [ -w "$APPS_DIR" ]; then
-    printf '  launcher dir        %s\n' "$(printf '%sok%s %s' "$C_GREEN" "$C_RESET" "$APPS_DIR")"
+    printf '  launcher dir        %s\n' "$(printf '%sok%s %s' "$C_GREEN" "$C_RESET" "$dir")"
   elif [ ! -d "$APPS_DIR" ]; then
-    printf '  launcher dir        %s\n' "$(dim "will be created: $APPS_DIR")"
+    printf '  launcher dir        %s\n' "$(dim "will be created: $dir")"
   else
-    printf '  launcher dir        %sNOT WRITABLE%s %s\n' "$C_RED" "$C_RESET" "$APPS_DIR"; problems=$((problems+1))
+    printf '  launcher dir        %sNOT WRITABLE%s %s\n' "$C_RED" "$C_RESET" "$dir"; problems=$((problems+1))
   fi
 
   if xcode-select -p >/dev/null 2>&1; then
@@ -391,7 +392,7 @@ EOF
   if [ "$searched" -eq 1 ]; then
     info ""
     printf '  %s!%s A folder in %s could not be read, so profile folders without a launcher are not counted — check the permissions of the folders in it\n' \
-      "$C_YELLOW" "$C_RESET" "$APPS_DIR"
+      "$C_YELLOW" "$C_RESET" "$dir"
     problems=$((problems+1))
   elif [ -n "$orphans" ]; then
     info ""

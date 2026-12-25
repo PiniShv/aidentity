@@ -944,7 +944,7 @@ build_launcher() {
   # add's shared-folder check leaves out the launcher it rebuilds by -ef,
   # which matches both paths, so it could not see that.
   if [ -L "$dst" ]; then
-    warn "Refusing to replace '$dst' — it is a symlink, not a launcher.
+    warn "Refusing to replace '$(uiw_tilde "$dst")' — it is a symlink, not a launcher.
     A launcher built here would leave the one it leads to in place, and both
     would use one profile folder. Remove the symlink, or move that launcher
     back here in its place, then re-run."
@@ -952,7 +952,7 @@ build_launcher() {
   fi
   # Only ever replace a bundle that is ours.
   if [ -e "$dst" ] && ! is_our_launcher "$dst"; then
-    warn "Refusing to replace '$dst' — it was not created by aidentity."
+    warn "Refusing to replace '$(uiw_tilde "$dst")' — it was not created by aidentity."
     return 1
   fi
   # Without a data directory a launcher opens the app's own account. That must
@@ -967,16 +967,16 @@ build_launcher() {
   # line, a launcher's own Info.plist, or a restore record someone could edit.
   validate_extras "$extras" "$src_app" "$kind" || return 1
 
-  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $APPS_DIR"; return 1; }
+  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $(uiw_tilde "$APPS_DIR")"; return 1; }
   if [ "$kind" != "main" ]; then
     # Owner-only, like the directories the apps create for themselves. Only
     # directories made here are affected; an existing root keeps its mode.
     ( umask 077 && mkdir -p "$data_dir" ) 2>/dev/null \
-      || { warn "Could not create $data_dir"; return 1; }
+      || { warn "Could not create $(uiw_tilde "$data_dir")"; return 1; }
   fi
 
   BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
-    || { BUILD_STAGE=""; warn "Could not write to $APPS_DIR"; return 1; }
+    || { BUILD_STAGE=""; warn "Could not write to $(uiw_tilde "$APPS_DIR")"; return 1; }
 
   # Once the renamed launcher is in place, a rename has to finish: stopped then, it
   # would move the data back and leave that launcher without it.
@@ -990,7 +990,7 @@ build_launcher() {
 
   if [ "$kind" != "main" ]; then
     write_restore_record "$data_dir" "$profile" "$src_app" "$letter" "$hex" "$extras" \
-      || warn "Could not write the restore record in $data_dir. The launcher works; 'aidentity restore' will not know this profile."
+      || warn "Could not write the restore record in $(uiw_tilde "$data_dir"). The launcher works; 'aidentity restore' will not know this profile."
   fi
 
   # Nudge Launch Services so the icon and name appear immediately. The launcher
@@ -1361,15 +1361,15 @@ _swap_in() { # new bundle, destination, staging dir
     # replacement.
     SWAP_DST="$2"; SWAP_PREV="$3/.previous"
     mv "$2" "$SWAP_PREV" 2>/dev/null \
-      || { SWAP_DST=""; SWAP_PREV=""; warn "Could not replace $2 (is it locked?). Nothing was changed."; return 1; }
+      || { SWAP_DST=""; SWAP_PREV=""; warn "Could not replace $(uiw_tilde "$2") (is it locked?). Nothing was changed."; return 1; }
     if ! mv "$1" "$2" 2>/dev/null; then
       if mv "$SWAP_PREV" "$2" 2>/dev/null; then
         SWAP_DST=""; SWAP_PREV=""
         warn "Could not move the new launcher into place. The old one is unchanged."
       else
         warn "Could not move the new launcher into place, nor put the old one back. It is at:
-    $SWAP_PREV
-    Move it back to: $2"
+    $(uiw_tilde "$SWAP_PREV")
+    Move it back to: $(uiw_tilde "$2")"
         # Keep the stage: it holds the only copy of the launcher.
         SWAP_DST=""; SWAP_PREV=""; BUILD_STAGE=""
       fi
@@ -1377,7 +1377,7 @@ _swap_in() { # new bundle, destination, staging dir
     fi
     SWAP_DST=""; SWAP_PREV=""
   else
-    mv "$1" "$2" 2>/dev/null || { warn "Could not create $2"; return 1; }
+    mv "$1" "$2" 2>/dev/null || { warn "Could not create $(uiw_tilde "$2")"; return 1; }
   fi
   return 0
 }
@@ -1725,7 +1725,7 @@ is_profile_dir() { # folder
   [ -z "${AIDENTITY_DATA_ROOT:-}" ] || [ -f "$1/.aidentity-profile.plist" ]
 }
 
-# What a launcher is doing, in the words list prints: running, in use,
+# What a launcher is doing, in the words list --json prints: running, in use,
 # signed out / new, app missing, or not running (a main launcher). One place,
 # so `list`, `list --json` and the menu can never disagree. It asks under the
 # caller's snapshot and sets STATUS, which the caller makes local: printed from
@@ -1742,6 +1742,15 @@ launcher_status() { # app, data dir, main (1 or 0) -> STATUS
     running_in_snapshot "$2" && STATUS="running"
   fi
   return 0
+}
+
+# STATUS as people read it. "in use" is said of a profile that is not open,
+# and it reads as the opposite. Scripts keep the old words: list --json.
+status_for_people() {
+  case "$STATUS" in
+    "in use") STATUS="not running" ;;
+    "signed out / new") STATUS="not opened yet" ;;
+  esac
 }
 
 # Text from the disk or from a file as a person sees it, into the variable
@@ -1780,6 +1789,23 @@ launcher_rows() { # [names]
   done
 }
 
+# For a name no launcher has: the launchers of the profile or the app with that
+# name. `add --profile Work` makes "Claude Work", which is the name the commands
+# take. Only suggested, never used.
+did_you_mean() { # name -> words to put in the message, or nothing
+  local i=0 name want hits=""
+  want=$(lower "$1")
+  launcher_rows
+  while [ "$i" -lt "$LR_N" ]; do
+    if [ "$(lower "${LR_PROFILE[$i]}")" = "$want" ] || [ "$(lower "$(bundle_name "${LR_TARGET[$i]}")")" = "$want" ]; then
+      shown name "${LR_NAME[$i]}"
+      hits="$hits${hits:+, }\"$name\""
+    fi
+    i=$((i + 1))
+  done
+  [ -z "$hits" ] || printf ' Did you mean %s?' "$hits"
+}
+
 cmd_list() {
   local json=0
   while [ $# -gt 0 ]; do
@@ -1797,6 +1823,7 @@ cmd_list() {
   [ "$LR_N" -eq 0 ] || proc_snapshot
   while [ "$i" -lt "$LR_N" ]; do
     launcher_status "${LR_TARGET[$i]}" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    status_for_people
     shown label "${LR_NAME[$i]}"
     shown app "$(bundle_name "${LR_TARGET[$i]}")"
     shown profile "${LR_PROFILE[$i]}"
@@ -1891,7 +1918,7 @@ cmd_open() {
   [ -n "$want" ] || die "Usage: aidentity open \"<profile>\""
   [ $# -le 1 ] || die "Unexpected argument: $2  (quote a name that has spaces)"
   local app="$APPS_DIR/$want.app"
-  [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
+  [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
   # `open` reports only that the launcher started, so this said "Opening" for
   # an app that had moved or was removed, and nothing appeared.
@@ -1926,7 +1953,7 @@ cmd_rm() {
   [ -n "$want" ] || die "Usage: aidentity rm \"<profile>\" [--purge]"
 
   local app="$APPS_DIR/$want.app"
-  [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
+  [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
 
   # Read everything needed afterwards now — the launcher is about to go.
@@ -2083,7 +2110,7 @@ launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
     d=$(plist_get "$app" "AIdentityDataDir")
     [ -n "$d" ] || continue
     [ "$d" = "$1" ] || { [ -n "$id" ] && [ "$(dir_id "$d")" = "$id" ]; } || continue
-    [ "${app%/*}" = "$APPS_DIR" ] && app=$(bundle_name "$app")
+    if [ "${app%/*}" = "$APPS_DIR" ]; then app=$(bundle_name "$app"); else app=$(uiw_tilde "$app"); fi
     names="${names:+$names, }$app"
   done <<EOF
 $list
@@ -2143,7 +2170,7 @@ launcher_findings() { # launcher, launcher list
       printf '%s%sits app moved; a rebuild finds it again\n' "$can" "$tab"
     else
       can=warn
-      printf 'warn%sits app is gone: %s — reinstall it, then: aidentity rebuild "%s"\n' "$tab" "$src" "$label"
+      printf 'warn%sits app is gone: %s — reinstall it, then: aidentity rebuild "%s"\n' "$tab" "$(uiw_tilde "$src")" "$label"
     fi
   elif ! is_chromium_app "$src"; then
     printf 'warn%s%s no longer looks like a Chromium or Electron app\n' "$tab" "$(bundle_name "$src")"
@@ -2159,7 +2186,7 @@ launcher_findings() { # launcher, launcher list
     printf 'warn%sit records no profile folder\n' "$tab"; return 0
   fi
   if ! data_is_ours "$data"; then
-    printf 'warn%sits profile folder is outside the aidentity data folder: %s\n' "$tab" "$data"; return 0
+    printf 'warn%sits profile folder is outside the aidentity data folder: %s\n' "$tab" "$(uiw_tilde "$data")"; return 0
   fi
   # Renaming is the fix, and the new name is the user's to choose.
   if is_vscode_family "$src"; then
@@ -2228,12 +2255,13 @@ cmd_doctor() {
   printf '  aidentity           %s\n' "$AIDENTITY_VERSION"
   printf '  bash                %s\n' "${BASH_VERSION:-unknown}"
 
+  local dir; dir=$(uiw_tilde "$APPS_DIR")
   if [ -d "$APPS_DIR" ] && [ -w "$APPS_DIR" ]; then
-    printf '  launcher dir        %s\n' "$(printf '%sok%s %s' "$C_GREEN" "$C_RESET" "$APPS_DIR")"
+    printf '  launcher dir        %s\n' "$(printf '%sok%s %s' "$C_GREEN" "$C_RESET" "$dir")"
   elif [ ! -d "$APPS_DIR" ]; then
-    printf '  launcher dir        %s\n' "$(dim "will be created: $APPS_DIR")"
+    printf '  launcher dir        %s\n' "$(dim "will be created: $dir")"
   else
-    printf '  launcher dir        %sNOT WRITABLE%s %s\n' "$C_RED" "$C_RESET" "$APPS_DIR"; problems=$((problems+1))
+    printf '  launcher dir        %sNOT WRITABLE%s %s\n' "$C_RED" "$C_RESET" "$dir"; problems=$((problems+1))
   fi
 
   if xcode-select -p >/dev/null 2>&1; then
@@ -2302,7 +2330,7 @@ EOF
   if [ "$searched" -eq 1 ]; then
     info ""
     printf '  %s!%s A folder in %s could not be read, so profile folders without a launcher are not counted — check the permissions of the folders in it\n' \
-      "$C_YELLOW" "$C_RESET" "$APPS_DIR"
+      "$C_YELLOW" "$C_RESET" "$dir"
     problems=$((problems+1))
   elif [ -n "$orphans" ]; then
     info ""
@@ -2573,8 +2601,9 @@ create_profile() {
   # Called directly, NOT via $(…). In a command substitution the builder runs in
   # a subshell, so a failure there could not stop the caller printing
   # "✓ Created" after a failed build.
-  local had_data=0
+  local had_data=0 used=0
   [ -n "$data_dir" ] && [ -d "$data_dir" ] && had_data=1
+  [ "$had_data" -eq 1 ] && profile_has_data "$data_dir" && used=1
   if ! build_launcher "$src_app" "$profile" "$data_dir" "$label" "$badge" "$hex" "$kind" "$extras"; then
     # Leave no empty directory behind for `prune` to report later.
     [ "$had_data" -eq 0 ] && [ -n "$data_dir" ] && rmdir "$data_dir" 2>/dev/null
@@ -2622,9 +2651,13 @@ create_profile() {
   info ""
   info "${C_BOLD}Next:${C_RESET}"
   printf '  1. Open it:      aidentity open "%s"\n' "$label"
-  printf '  2. Sign in with the other account in the window that appears.\n'
+  if [ "$used" -eq 1 ]; then
+    printf '  2. Its folder was here already. Sign in only if it asks you to.\n'
+  else
+    printf '  2. Sign in with the other account in the window that appears.\n'
+  fi
   if app_running "$src_app"; then
-    printf '     %s is open already: quit it for this first sign-in. A browser\n' "$app_name"
+    printf '     %s is open already: quit it before you sign in. A browser\n' "$app_name"
     printf '     sign-in goes back to the %s that started first, not to this one.\n' "$app_name"
   fi
   printf '  3. Keep it handy: drag %s from Finder onto your Dock.\n' "$(basename "$dst")"
@@ -2748,7 +2781,7 @@ launcher_for() {
   local app="$APPS_DIR/$want.app"
   [ -n "$want" ] || { warn "Which profile? Run 'aidentity list' to see them."; return 1; }
   if [ ! -d "$app" ]; then
-    warn "No profile named '$want'. Run 'aidentity list' to see what exists."
+    warn "No profile named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
     return 1
   fi
   if ! is_our_launcher "$app"; then
@@ -3019,7 +3052,7 @@ cmd_set() {
       --shared-extensions) add_extras="${add_extras:+$add_extras
 }noext"; shift ;;
       -*) die "Unknown option for set: $1" ;;
-      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1"; shift ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
     esac
   done
   [ -n "$want" ] || die "Usage: aidentity set \"<profile>\" [--color NAME] [--badge X] [--no-badge]
@@ -3185,7 +3218,7 @@ cmd_restore() {
     case "$1" in
       --all|-a) all=1; shift ;;
       -*) die "Unknown option for restore: $1" ;;
-      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1"; shift ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
     esac
   done
   [ -n "$want" ] && [ "$all" -eq 1 ] && die "Give a name or --all, not both."
@@ -3369,11 +3402,11 @@ rebuild_one() {
     # giving up, which covers the common /Applications -> ~/Applications move.
     found=$(refind_app "$src_app" || true)
     if [ -n "$found" ]; then
-      info "  $label: target moved, now $found"
+      info "  $label: target moved, now $(uiw_tilde "$found")"
       src_app="$found"
     else
       warn "$label: target app is missing and could not be found again:"
-      dim  "    $src_app"
+      dim  "    $(uiw_tilde "$src_app")"
       return 1
     fi
   fi
@@ -3400,7 +3433,7 @@ cmd_rebuild() {
     case "$1" in
       --all|-a) all=1; shift ;;
       -*) die "Unknown option for rebuild: $1" ;;
-      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1"; shift ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
     esac
   done
   [ -n "$want" ] || [ "$all" -eq 1 ] \
@@ -3556,7 +3589,7 @@ cmd_quit() {
   done
   [ -n "$want" ] || die "Usage: aidentity quit \"<profile>\""
   local app="$APPS_DIR/$want.app"
-  [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
+  [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
 
   local target exe xid data="" ident="" me list pids pid sent="" other="" asked=1 left i=0
@@ -4838,6 +4871,7 @@ ui_status_rows() {
   proc_snapshot 2>/dev/null
   while [ "$i" -lt "$UI_N" ]; do
     launcher_status "${UI_L_TARGET[$i]}" "${UI_L_DATA[$i]}" "${UI_L_MAIN[$i]}"
+    status_for_people
     UI_L_STATUS[i]=$STATUS
     [ "$STATUS" = "running" ] && UI_RUNNING=$((UI_RUNNING + 1))
     sig="$sig|$STATUS"
@@ -4918,7 +4952,7 @@ ui_row() { # index, selected
     *)             ss=$C_DIM ;;
   esac
   if [ "$UI_COLS" -lt 60 ]; then
-    [ "$st" = "signed out / new" ] && st="signed out"
+    [ "$st" = "not opened yet" ] && st="not opened"
     ui_fit "$st" 11; ss="${ss}${UI_FIT}${off}"
     UI_LINE="$pre $mk ${dsty}${dot}${off} ${nm}  $ss"
     used=$((18 + UI_NW))
@@ -5564,8 +5598,9 @@ uiw_bad() {
   uiw_refuse "The window asked for something this aidentity does not know. Close the window and open it again."
 }
 
-# A path as a person reads it, with ~ for the home folder: a window can be on
-# a shared screen, and the home folder carries the account's name.
+# A path as a person reads it, with ~ for the home folder, which carries the
+# account's name: a window can be on a shared screen, and doctor's report is
+# pasted into public issues.
 uiw_tilde() {
   case "$1" in
     "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
@@ -7260,12 +7295,14 @@ USAGE
   aidentity list [options]
 
 For each profile it shows the app, the profile name, where its data lives and
-its status: running, in use, signed out / new, app missing or not running.
+its status: running, not running, not opened yet or app missing.
 
 OPTIONS
   --json               Print one JSON array instead, with an object for each
                        launcher, for scripts. Variables are listed by name,
-                       never by value.
+                       never by value. Its status words are older and stay:
+                       "in use" is not running, "signed out / new" is not
+                       opened yet.
 
 EXAMPLES
   aidentity list

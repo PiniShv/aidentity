@@ -80,6 +80,12 @@ group "doctor checks every profile, and --fix repairs"
 ai doctor
 assert_contains "doctor lists each profile" "$RUN_OUT" "Fake Keep"
 assert_rc "doctor reports but exits 0" 0 "$RUN_RC" "$RUN_OUT"
+# People paste this report into public issues.
+mkdir "$APPS/Filed"; cp -R "$APPS/Fake Keep.app" "$APPS/Filed/"
+HOME="$SB" ai doctor
+assert_contains "doctor writes the home folder as ~" "$RUN_OUT" "~${APPS#"$SB"}/Filed/Fake Keep.app"
+assert_not_contains "and never with the account's name in it" "$RUN_OUT" "$SB"
+rm -rf "$APPS/Filed"
 
 # An older version number alone: a rebuild would write the same script again.
 ai add "$ELECTRON_APP" --main --env LANG=de_DE.UTF-8

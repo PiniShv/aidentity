@@ -42,7 +42,7 @@ is_profile_dir() { # folder
   [ -z "${AIDENTITY_DATA_ROOT:-}" ] || [ -f "$1/.aidentity-profile.plist" ]
 }
 
-# What a launcher is doing, in the words list prints: running, in use,
+# What a launcher is doing, in the words list --json prints: running, in use,
 # signed out / new, app missing, or not running (a main launcher). One place,
 # so `list`, `list --json` and the menu can never disagree. It asks under the
 # caller's snapshot and sets STATUS, which the caller makes local: printed from
@@ -59,6 +59,15 @@ launcher_status() { # app, data dir, main (1 or 0) -> STATUS
     running_in_snapshot "$2" && STATUS="running"
   fi
   return 0
+}
+
+# STATUS as people read it. "in use" is said of a profile that is not open,
+# and it reads as the opposite. Scripts keep the old words: list --json.
+status_for_people() {
+  case "$STATUS" in
+    "in use") STATUS="not running" ;;
+    "signed out / new") STATUS="not opened yet" ;;
+  esac
 }
 
 # Text from the disk or from a file as a person sees it, into the variable
@@ -97,6 +106,23 @@ launcher_rows() { # [names]
   done
 }
 
+# For a name no launcher has: the launchers of the profile or the app with that
+# name. `add --profile Work` makes "Claude Work", which is the name the commands
+# take. Only suggested, never used.
+did_you_mean() { # name -> words to put in the message, or nothing
+  local i=0 name want hits=""
+  want=$(lower "$1")
+  launcher_rows
+  while [ "$i" -lt "$LR_N" ]; do
+    if [ "$(lower "${LR_PROFILE[$i]}")" = "$want" ] || [ "$(lower "$(bundle_name "${LR_TARGET[$i]}")")" = "$want" ]; then
+      shown name "${LR_NAME[$i]}"
+      hits="$hits${hits:+, }\"$name\""
+    fi
+    i=$((i + 1))
+  done
+  [ -z "$hits" ] || printf ' Did you mean %s?' "$hits"
+}
+
 cmd_list() {
   local json=0
   while [ $# -gt 0 ]; do
@@ -114,6 +140,7 @@ cmd_list() {
   [ "$LR_N" -eq 0 ] || proc_snapshot
   while [ "$i" -lt "$LR_N" ]; do
     launcher_status "${LR_TARGET[$i]}" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    status_for_people
     shown label "${LR_NAME[$i]}"
     shown app "$(bundle_name "${LR_TARGET[$i]}")"
     shown profile "${LR_PROFILE[$i]}"
@@ -208,7 +235,7 @@ cmd_open() {
   [ -n "$want" ] || die "Usage: aidentity open \"<profile>\""
   [ $# -le 1 ] || die "Unexpected argument: $2  (quote a name that has spaces)"
   local app="$APPS_DIR/$want.app"
-  [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
+  [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
   # `open` reports only that the launcher started, so this said "Opening" for
   # an app that had moved or was removed, and nothing appeared.

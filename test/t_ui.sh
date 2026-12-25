@@ -177,7 +177,7 @@ assert_contains "a main launcher says original" "$FRAME" "original"
 assert_contains "a stopped profile has a hollow dot" "$FRAME" "○ Fake Beta"
 assert_contains "the first row is selected" "$FRAME" "▸ ○ Fake Alpha"
 assert_contains "a main launcher is not running" "$FRAME" "not running"
-assert_contains "a profile with no data is new" "$FRAME" "signed out / new"
+assert_contains "a profile with no data was not opened yet" "$FRAME" "not opened yet"
 assert_contains "the footer lists the keys" "$FRAME" "q quit"
 assert_contains "the footer lists the remove key" "$FRAME" "d remove"
 assert_contains "and the stop key" "$FRAME" "s stop"
@@ -585,7 +585,7 @@ RUN_OUT=$(PATH="$UI_COUNT_BIN:$PATH" "$BASH_BIN" -c '. "$1" >/dev/null 2>&1; ui_
   i=0; while [ "$i" -lt "$UI_N" ]; do echo "S $i ${UI_L_STATUS[$i]}"; i=$((i + 1)); done
   echo "CALLS=$(wc -l < "$2" | tr -d " ")"
   proc_snapshot; i=0; while [ "$i" -lt "$UI_N" ]; do
-    launcher_status "${UI_L_TARGET[$i]}" "${UI_L_DATA[$i]}" "${UI_L_MAIN[$i]}"; echo "L $i $STATUS"; i=$((i + 1)); done' x "$LIB" "$UI_COUNT" 2>&1)
+    launcher_status "${UI_L_TARGET[$i]}" "${UI_L_DATA[$i]}" "${UI_L_MAIN[$i]}"; status_for_people; echo "L $i $STATUS"; i=$((i + 1)); done' x "$LIB" "$UI_COUNT" 2>&1)
 assert_contains "the menu counts what runs" "$RUN_OUT" "N=3 RUNNING=1"
 assert_contains "pgrep was called once for three rows" "$RUN_OUT" "CALLS=1"
 for i in 0 1 2; do

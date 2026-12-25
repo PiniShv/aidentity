@@ -493,9 +493,9 @@ aidentity ui
  aidentity 1.7.1                                   4 profiles · 1 running
  ──────────────────────────────────────────────────────────────────────
  ▸ ● Claude Work     [W]       running
-   ○ Claude Personal [P]       in use
+   ○ Claude Personal [P]       not running
    ○ Claude Main     original  not running
-   ○ Slack Client    [S]       signed out / new
+   ○ Slack Client    [S]       not opened yet
 
  ↑↓ move  Enter open  s stop  a add  r rename  c colour  b badge
  d remove  x doctor  ? help  q quit
@@ -576,6 +576,7 @@ The launcher is named `<App> <Profile>`. For example, `aidentity add Claude --pr
 
 - Names that would share one data folder are refused. `Work 2`, `Work_2` and `Work-2` all clash.
 - Run `add` again for a profile that exists, and it rebuilds the launcher. It keeps the badge, colour and settings unless you give new ones. It does not touch the data.
+- If the data folder for that name still holds an app's data from before, `add` uses it, and says so. The account in it may still be signed in.
 - `add` refuses while that profile is running.
 - It refuses to overwrite anything at that path that `aidentity` did not create.
 
@@ -598,9 +599,8 @@ Claude Work
 The status is one of these:
 
 - `running`: the profile is open now.
-- `in use`: the profile has been opened before, but is not open now. This does not prove that the sign-in is still valid.
-- `signed out / new`: the app has not saved anything in the profile yet.
-- `running` or `not running`, for a Main launcher.
+- `not running`: the profile has been opened before, but is not open now. This does not prove that the sign-in is still valid. A Main launcher shows this whenever it is not running.
+- `not opened yet`: the app has not saved anything in the profile yet.
 - `app missing`: the app has moved or is gone. The line shows the `rebuild` command that fixes it. If the app was uninstalled, reinstall it first.
 
 `list` shows launch switches in full, and the *names* of variables, never their values.
@@ -629,7 +629,7 @@ Every object has every key, in this order:
 | `profile` | The profile name. |
 | `data_dir` | The profile's data folder. `null` for a Main launcher. |
 | `main` | `true` for a Main launcher, otherwise `false`. |
-| `status` | One of the words above: `running`, `in use`, `signed out / new`, `app missing` or `not running`. |
+| `status` | `running`, `app missing`, `in use` (opened before, not open now), `signed out / new` (not opened yet) or `not running` (a Main launcher that is not open). Scripts read these words, so they stay as they are, while the plain list has newer ones. |
 | `badge` | The badge character. `null` when the launcher uses the app's own icon. |
 | `color` | The badge colour: six hex digits, without `#`. |
 | `built_by` | The `aidentity` version that built the launcher. |
@@ -891,7 +891,7 @@ Checks the setup, then every profile. Run it first when something looks wrong. I
 aidentity doctor
 ```
 
-The output shows your Mac user name (inside folder paths) and the name of every profile. Before you paste it into a public issue, remove anything you want to keep private.
+The output names every profile. Before you paste it into a public issue, change any name you want to keep private. Up to version 1.7.1 it also shows your Mac user name, inside folder paths.
 
 At the top it shows your macOS version, the `aidentity` version and the bash version. It shows whether the launcher folder can be written to. The `codesign` row shows whether the Xcode Command Line Tools are installed. It also counts the compatible apps and the profiles. Then it prints a tick for each healthy profile and one line for each problem. It reports:
 
@@ -1070,7 +1070,7 @@ VS Code and its forks keep extensions outside the data folder, so by default eve
 
 Run `aidentity doctor`. It checks your setup and every profile, and prints what is wrong. If it says problems can be fixed, run `aidentity doctor --fix`.
 
-Still stuck? [Open an issue](https://github.com/PiniShv/aidentity/issues) and paste the output of `aidentity doctor`. For a problem with one app, add the output of `aidentity apps`. These outputs can show your Mac user name, your profile names and your apps. Remove anything you want to keep private first.
+Still stuck? [Open an issue](https://github.com/PiniShv/aidentity/issues) and paste the output of `aidentity doctor`. For a problem with one app, add the output of `aidentity apps`. These outputs show your profile names and your apps, and up to version 1.7.1 your Mac user name. Change anything you want to keep private first.
 
 ### Terminal says `command not found: aidentity`
 
