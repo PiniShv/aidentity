@@ -115,7 +115,8 @@ the place where it should run. The suite stops with a message when a file is
 missing from that list. `make lint`, the source guards and CI find a new file
 by themselves.
 
-Run the suite before you open a PR and again after review changes. It is fast.
+Run the suite before you open a PR and again after review changes. All of it
+takes several minutes; while you work, run one area: `make test AREA=ui`.
 `make check` runs the lint, the suite and the source guards in
 `scripts/guards.sh` — the checks CI blocks on. CI also repeats the suite under a
 second bash and smoke-tests the CLI. Without shellcheck installed, `make lint`

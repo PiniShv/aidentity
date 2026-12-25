@@ -141,7 +141,23 @@ export AIDENTITY_DATA_ROOT="$DATA"
 # and quietly breaks the isolation this file claims a few lines above.
 export AIDENTITY_APP_DIRS="$SRC:$APPS"
 
-# Reached only through the EXIT/INT/TERM trap installed below.
+# Spotlight stays out of it as well: the real one would hand the tests the
+# launchers of whoever runs them, and it may not answer while its index is busy.
+SPOT_BIN="$SANDBOX/spotlight-bin"
+mkdir -p "$SPOT_BIN"
+printf '#!/bin/sh\nexit 0\n' > "$SPOT_BIN/mdfind"
+chmod +x "$SPOT_BIN/mdfind"
+export PATH="$SPOT_BIN:$PATH"
+
+# Launch Services is not told about the tests' launchers either. bash reads the
+# file that BASH_ENV names before it runs a script, and it runs a function
+# before it looks for a program, even when the command is a path. Every other
+# file for BASH_ENV starts with this one.
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+export BASH_ENV="$SANDBOX/bash-env.sh"
+printf 'function %s { :; }\n' "$LSREG" > "$BASH_ENV"
+
+# Reached only through the EXIT trap installed below.
 cleanup() {
   # A disk image attached as a second volume is detached first, kept sandbox
   # or not: a mounted volume would outlive the run.
@@ -161,7 +177,10 @@ cleanup() {
     *) printf '# refusing to remove an unexpected sandbox path: %s\n' "$SANDBOX" >&2 ;;
   esac
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A trap that only cleaned up let the run go on, without its sandbox.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ------------------------------------------------------------- assertions --
 
@@ -313,11 +332,9 @@ chmod +x "$STUB_BIN/open"
 # aidentity and install.sh make their temporary folders in the folder that
 # `/usr/bin/getconf DARWIN_USER_TEMP_DIR` names, never in TMPDIR. A run with
 # BASH_ENV="$GETCONF_STUB" gets GETCONF_TMP as that answer instead, and
-# GETCONF_RC (0 when unset) as getconf's exit status. bash reads the file that
-# BASH_ENV names before it runs a script, and it runs a function before it
-# looks for a program, even when the command is a path.
+# GETCONF_RC (0 when unset) as getconf's exit status.
 GETCONF_STUB="$SANDBOX/getconf-stub.sh"
-cat > "$GETCONF_STUB" <<'STUB'
+cat "$BASH_ENV" - > "$GETCONF_STUB" <<'STUB'
 function /usr/bin/getconf {
   case "${1:-}" in
     DARWIN_USER_TEMP_DIR) printf '%s\n' "${GETCONF_TMP-}"; return "${GETCONF_RC:-0}" ;;

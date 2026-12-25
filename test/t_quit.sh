@@ -71,7 +71,7 @@ quit_end() { # PIDs
 }
 # shellcheck disable=SC2086 # the PIDs are split on purpose
 quit_kill_all() { quit_end $QUIT_PIDS; QUIT_PIDS=""; }
-trap 'quit_kill_all; cleanup' EXIT INT TERM
+trap 'quit_kill_all; cleanup' EXIT
 
 # osascript stubs, put first on PATH for one run. Each notes the PID it was
 # asked about in QUIT_LOG. no-app answers as for a process that is not an app,
@@ -564,7 +564,7 @@ assert_eq "the scan keeps only the given user's matching lines" "11" "$RUN_OUT"
 # --- cleanup
 
 quit_kill_all
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
 ai rm "$QW" --purge -y
 ai rm "$QW2" --purge -y
 ai rm "$QLK" --purge -y

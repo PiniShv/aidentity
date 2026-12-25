@@ -91,11 +91,12 @@ ai add "$ELECTRON_APP" --profile Gone
 ai rm "Fake Gone" -y
 make_decoy_app "$APPS/Decoy.app"
 
+# In the shell, not `printf | grep -q`: under pipefail a match can read as none.
 has_line() { # description, text, line: the line is there whole, spaces and all
-  if printf '%s\n' "$2" | grep -Fxq -- "$3"; then _pass "$1"; else _fail "$1" "no line [$3]" "in: [$2]"; fi
+  case $'\n'"$2"$'\n' in *$'\n'"$3"$'\n'*) _pass "$1" ;; *) _fail "$1" "no line [$3]" "in: [$2]" ;; esac
 }
 lacks_line() {
-  if printf '%s\n' "$2" | grep -Fxq -- "$3"; then _fail "$1" "unexpected line [$3]" "in: [$2]"; else _pass "$1"; fi
+  case $'\n'"$2"$'\n' in *$'\n'"$3"$'\n'*) _fail "$1" "unexpected line [$3]" "in: [$2]" ;; *) _pass "$1" ;; esac
 }
 
 ai_stdout __complete launchers
