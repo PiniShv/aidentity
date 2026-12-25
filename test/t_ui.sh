@@ -276,7 +276,7 @@ UI_QEXE="$(plist_key "$APPS/Quitty Work.app" AIdentityTargetApp)/Contents/MacOS/
 UI_QFIFO="$SANDBOX/ui-quit-fifo"
 rm -f "$UI_QFIFO"
 mkfifo "$UI_QFIFO"
-UI_QPID=$("$UI_QEXE" -c 'read -t 60 x <> "$0"' "$UI_QFIFO" \
+UI_QPID=$("$UI_QEXE" -c 'read -t 600 x <> "$0"' "$UI_QFIFO" \
   "--user-data-dir=$(plist_key "$APPS/Quitty Work.app" AIdentityDataDir)" </dev/null >/dev/null 2>&1 & echo $!)
 # Ended by its PID, and only while its command line still names the FIFO.
 ui_quit_kill() {
@@ -284,7 +284,7 @@ ui_quit_kill() {
     *"$UI_QFIFO"*) kill -KILL "$UI_QPID" 2>/dev/null ;;
   esac
 }
-trap 'ui_quit_kill; cleanup' EXIT INT TERM
+trap 'ui_quit_kill; cleanup' EXIT
 i=0
 while [ "$i" -lt 100 ]; do
   case "$(/bin/ps -ww -o command= -p "$UI_QPID" 2>/dev/null)" in "$UI_QEXE "*) break ;; esac
@@ -374,7 +374,7 @@ assert_contains "a quit that fails is shown in red" "$(ui_frame)" "${ESC}[31m✗
 assert_rc "and the menu is still there to quit from" 0 "$RUN_RC" "$RUN_OUT"
 
 ui_quit_kill
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
 ai rm "Quitty Work" --purge -y
 rm -f "$UI_QFIFO"
 assert_eq "the quit group's launcher is gone" "3" "$(count_launchers)"
@@ -617,7 +617,10 @@ before=$(flags)
 waitfor "?1049h" 0
 case "$3" in
   WINCH) o=$(size); stty rows 12 cols 40 </dev/tty; waitfor "[2;1H 3 profiles" "$o"; kill -TERM $p ;;
-  TSTP)  o=$(size); kill -TSTP $p; waitfor "?1049l" "$o"; o=$(size); kill -CONT $p; waitfor "?1049h" "$o"; kill -TERM $p ;;
+  TSTP)  o=$(size); kill -TSTP $p; waitfor "?1049l" "$o"
+         # It leaves the screen first and stops after that. A CONT in between is lost.
+         i=0; while [ "$i" -lt 800 ]; do case "$(/bin/ps -o stat= -p $p)" in T*) break ;; esac; sleep 0.05; i=$((i + 1)); done
+         o=$(size); kill -CONT $p; waitfor "?1049h" "$o"; kill -TERM $p ;;
   INT2)  waitfor "quit" 0; sleep 1.7; kill -INT $p
          # A menu that lost the signal is killed, so none is left running.
          /usr/bin/perl -e "sleep 10; kill 9, $p" </dev/null >/dev/null 2>&1 & w=$! ;;
