@@ -972,13 +972,13 @@ Press Tab to complete command names, each command's options, the names of your p
 
 **Other installs:** add one line to your shell's start-up file, then open a new Terminal window.
 
-For bash, add this to `~/.bashrc`:
+For bash, add this to `~/.bash_profile`, or to `~/.profile` if that is the one you have:
 
 ```bash
 eval "$(aidentity completion bash)"
 ```
 
-For zsh, add this to `~/.zshrc`, after the line that runs `compinit`:
+For zsh, the shell a Mac starts with, add this to `~/.zshrc`. If that file has a line that runs `compinit`, add it below that line:
 
 ```bash
 eval "$(aidentity completion zsh)"

@@ -351,8 +351,10 @@ commands, options, profile names, app names and colours. A name with a space
 is quoted for you. Homebrew installs these scripts for you.
 
 SET UP
-  bash   eval "$(aidentity completion bash)"     in ~/.bashrc
-  zsh    eval "$(aidentity completion zsh)"      in ~/.zshrc, after compinit
+  bash   eval "$(aidentity completion bash)"     in ~/.bash_profile, or in
+                                                 ~/.profile if you have that one
+  zsh    eval "$(aidentity completion zsh)"      in ~/.zshrc, below compinit
+                                                 if it has that line
   fish   aidentity completion fish | source      in ~/.config/fish/config.fish
 
 EXAMPLES

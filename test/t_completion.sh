@@ -46,6 +46,10 @@ if [ -n "$ZSH_BIN" ]; then
     autoload -Uz compinit; compinit -u -d "$1/zcompdump" >/dev/null 2>&1
     eval "$(cat "$2")"; print -r -- "${_comps[aidentity]}"' zsh "$SANDBOX" "$SANDBOX/completion.zsh" 2>&1)
   assert_eq "zsh registers the completion function for aidentity" "_aidentity" "$ZSH_REG"
+  # On a Mac as it comes, ~/.zshrc does not start zsh's completion.
+  ZSH_REG=$(HOME="$SANDBOX/tty-home" "$ZSH_BIN" -f -c \
+    'eval "$(cat "$1")"; print -r -- "${_comps[aidentity]}"' zsh "$SANDBOX/completion.zsh" 2>/dev/null)
+  assert_eq "also when nothing started its completion before" "_aidentity" "$ZSH_REG"
 else
   _skip "the zsh script is valid zsh" "zsh is not installed"
   _skip "zsh registers the completion function for aidentity" "zsh is not installed"
