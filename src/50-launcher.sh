@@ -360,7 +360,7 @@ build_launcher() {
   # add's shared-folder check leaves out the launcher it rebuilds by -ef,
   # which matches both paths, so it could not see that.
   if [ -L "$dst" ]; then
-    warn "Refusing to replace '$dst' — it is a symlink, not a launcher.
+    warn "Refusing to replace '$(uiw_tilde "$dst")' — it is a symlink, not a launcher.
     A launcher built here would leave the one it leads to in place, and both
     would use one profile folder. Remove the symlink, or move that launcher
     back here in its place, then re-run."
@@ -368,7 +368,7 @@ build_launcher() {
   fi
   # Only ever replace a bundle that is ours.
   if [ -e "$dst" ] && ! is_our_launcher "$dst"; then
-    warn "Refusing to replace '$dst' — it was not created by aidentity."
+    warn "Refusing to replace '$(uiw_tilde "$dst")' — it was not created by aidentity."
     return 1
   fi
   # Without a data directory a launcher opens the app's own account. That must
@@ -383,16 +383,16 @@ build_launcher() {
   # line, a launcher's own Info.plist, or a restore record someone could edit.
   validate_extras "$extras" "$src_app" "$kind" || return 1
 
-  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $APPS_DIR"; return 1; }
+  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $(uiw_tilde "$APPS_DIR")"; return 1; }
   if [ "$kind" != "main" ]; then
     # Owner-only, like the directories the apps create for themselves. Only
     # directories made here are affected; an existing root keeps its mode.
     ( umask 077 && mkdir -p "$data_dir" ) 2>/dev/null \
-      || { warn "Could not create $data_dir"; return 1; }
+      || { warn "Could not create $(uiw_tilde "$data_dir")"; return 1; }
   fi
 
   BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
-    || { BUILD_STAGE=""; warn "Could not write to $APPS_DIR"; return 1; }
+    || { BUILD_STAGE=""; warn "Could not write to $(uiw_tilde "$APPS_DIR")"; return 1; }
 
   # Once the renamed launcher is in place, a rename has to finish: stopped then, it
   # would move the data back and leave that launcher without it.
@@ -406,7 +406,7 @@ build_launcher() {
 
   if [ "$kind" != "main" ]; then
     write_restore_record "$data_dir" "$profile" "$src_app" "$letter" "$hex" "$extras" \
-      || warn "Could not write the restore record in $data_dir. The launcher works; 'aidentity restore' will not know this profile."
+      || warn "Could not write the restore record in $(uiw_tilde "$data_dir"). The launcher works; 'aidentity restore' will not know this profile."
   fi
 
   # Nudge Launch Services so the icon and name appear immediately. The launcher

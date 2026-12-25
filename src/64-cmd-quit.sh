@@ -119,7 +119,7 @@ cmd_quit() {
   done
   [ -n "$want" ] || die "Usage: aidentity quit \"<profile>\""
   local app="$APPS_DIR/$want.app"
-  [ -d "$app" ] || die "No launcher named '$want'. Run 'aidentity list' to see what exists."
+  [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
 
   local target exe xid data="" ident="" me list pids pid sent="" other="" asked=1 left i=0

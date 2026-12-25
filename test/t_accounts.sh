@@ -22,6 +22,35 @@ ai rm "Fake Typed" --purge -y
 ai rm "Fake Retyped" --purge -y
 
 
+group "a name that was meant, and a folder that was here"
+
+ai add "$ELECTRON_APP" --profile Hint
+for c in open quit rm rebuild; do
+  ai "$c" hint
+  assert_rc_nonzero "$c does not take the profile's own name" "$RUN_RC" "$RUN_OUT"
+  assert_contains "$c names the launcher that was meant" "$RUN_OUT" 'Did you mean "Fake Hint"?'
+done
+assert_dir "and nothing was done to it" "$APPS/Fake Hint.app"
+ai open Nothing
+assert_not_contains "a name that nothing has gets no suggestion" "$RUN_OUT" "Did you mean"
+ai rebuild Fake Hint
+assert_contains "a name without its quotes is explained" "$RUN_OUT" "quote a name that has spaces"
+printf 'session\n' > "$DATA/fake-hint/Cookies"
+ai rm "Fake Hint" -y
+ai add "$ELECTRON_APP" --profile Hint
+assert_contains "add says that a folder from before has an account in it" "$RUN_OUT" "Its folder was here already"
+assert_not_contains "and does not tell you to sign in" "$RUN_OUT" "Sign in with the other account"
+# The first sign-in can have failed because the app was open.
+OPEN_STUB="$SANDBOX/stub-open-app"
+mkdir -p "$OPEN_STUB"
+printf '#!/bin/sh\n/bin/ps "$@"\ncase "$*" in *"-o command="*) echo "%s/Contents/MacOS/stub" ;; esac\n' \
+  "$ELECTRON_APP" > "$OPEN_STUB/ps"
+chmod +x "$OPEN_STUB/ps"
+PATH="$OPEN_STUB:$PATH" ai add "$ELECTRON_APP" --profile Hint
+assert_contains "while the app is open, it says to quit it before you sign in" "$RUN_OUT" "quit it before you sign in"
+ai rm "Fake Hint" --purge -y
+
+
 group "setup survives a typo, and offers a main launcher"
 
 libcall list_compatible_apps
@@ -141,7 +170,7 @@ mkdir -p "$DATA/fake-used/Local Storage"
 printf 'x\n' > "$DATA/fake-used/Cookies"
 ai list
 USED_STATUS=$(printf '%s\n' "$RUN_OUT" | awk '/^Fake Used$/ { f = 1; next } f && /status/ { print; exit }')
-assert_contains "an Electron-shaped profile (no Default/) reads as in use" "$USED_STATUS" "in use"
+assert_contains "an Electron-shaped profile (no Default/) reads as opened before, and closed" "$USED_STATUS" "not running"
 assert_eq "profile directories are owner-only" "700" "$(stat -f '%Lp' "$DATA/fake-used")"
 ai rm "Fake Used" --purge -y
 

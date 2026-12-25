@@ -15,15 +15,15 @@ _swap_in() { # new bundle, destination, staging dir
     # replacement.
     SWAP_DST="$2"; SWAP_PREV="$3/.previous"
     mv "$2" "$SWAP_PREV" 2>/dev/null \
-      || { SWAP_DST=""; SWAP_PREV=""; warn "Could not replace $2 (is it locked?). Nothing was changed."; return 1; }
+      || { SWAP_DST=""; SWAP_PREV=""; warn "Could not replace $(uiw_tilde "$2") (is it locked?). Nothing was changed."; return 1; }
     if ! mv "$1" "$2" 2>/dev/null; then
       if mv "$SWAP_PREV" "$2" 2>/dev/null; then
         SWAP_DST=""; SWAP_PREV=""
         warn "Could not move the new launcher into place. The old one is unchanged."
       else
         warn "Could not move the new launcher into place, nor put the old one back. It is at:
-    $SWAP_PREV
-    Move it back to: $2"
+    $(uiw_tilde "$SWAP_PREV")
+    Move it back to: $(uiw_tilde "$2")"
         # Keep the stage: it holds the only copy of the launcher.
         SWAP_DST=""; SWAP_PREV=""; BUILD_STAGE=""
       fi
@@ -31,7 +31,7 @@ _swap_in() { # new bundle, destination, staging dir
     fi
     SWAP_DST=""; SWAP_PREV=""
   else
-    mv "$1" "$2" 2>/dev/null || { warn "Could not create $2"; return 1; }
+    mv "$1" "$2" 2>/dev/null || { warn "Could not create $(uiw_tilde "$2")"; return 1; }
   fi
   return 0
 }

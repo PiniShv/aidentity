@@ -237,6 +237,7 @@ ui_status_rows() {
   proc_snapshot 2>/dev/null
   while [ "$i" -lt "$UI_N" ]; do
     launcher_status "${UI_L_TARGET[$i]}" "${UI_L_DATA[$i]}" "${UI_L_MAIN[$i]}"
+    status_for_people
     UI_L_STATUS[i]=$STATUS
     [ "$STATUS" = "running" ] && UI_RUNNING=$((UI_RUNNING + 1))
     sig="$sig|$STATUS"
@@ -317,7 +318,7 @@ ui_row() { # index, selected
     *)             ss=$C_DIM ;;
   esac
   if [ "$UI_COLS" -lt 60 ]; then
-    [ "$st" = "signed out / new" ] && st="signed out"
+    [ "$st" = "not opened yet" ] && st="not opened"
     ui_fit "$st" 11; ss="${ss}${UI_FIT}${off}"
     UI_LINE="$pre $mk ${dsty}${dot}${off} ${nm}  $ss"
     used=$((18 + UI_NW))

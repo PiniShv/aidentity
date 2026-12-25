@@ -10,7 +10,9 @@ assignees: ''
 
 <!-- Required. Paste the whole thing — it covers the macOS version, the aidentity
      version, bash, directory permissions, codesign and the app count, so most
-     reports are diagnosable from it alone. -->
+     reports are diagnosable from it alone. It also names every profile, and up
+     to 1.7.1 your Mac user name. This page is public: change any name you
+     would rather not publish. -->
 
 ```
 paste here

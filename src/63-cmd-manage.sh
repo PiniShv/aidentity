@@ -8,7 +8,7 @@ launcher_for() {
   local app="$APPS_DIR/$want.app"
   [ -n "$want" ] || { warn "Which profile? Run 'aidentity list' to see them."; return 1; }
   if [ ! -d "$app" ]; then
-    warn "No profile named '$want'. Run 'aidentity list' to see what exists."
+    warn "No profile named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
     return 1
   fi
   if ! is_our_launcher "$app"; then
@@ -279,7 +279,7 @@ cmd_set() {
       --shared-extensions) add_extras="${add_extras:+$add_extras
 }noext"; shift ;;
       -*) die "Unknown option for set: $1" ;;
-      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1"; shift ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
     esac
   done
   [ -n "$want" ] || die "Usage: aidentity set \"<profile>\" [--color NAME] [--badge X] [--no-badge]
@@ -445,7 +445,7 @@ cmd_restore() {
     case "$1" in
       --all|-a) all=1; shift ;;
       -*) die "Unknown option for restore: $1" ;;
-      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1"; shift ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
     esac
   done
   [ -n "$want" ] && [ "$all" -eq 1 ] && die "Give a name or --all, not both."
@@ -629,11 +629,11 @@ rebuild_one() {
     # giving up, which covers the common /Applications -> ~/Applications move.
     found=$(refind_app "$src_app" || true)
     if [ -n "$found" ]; then
-      info "  $label: target moved, now $found"
+      info "  $label: target moved, now $(uiw_tilde "$found")"
       src_app="$found"
     else
       warn "$label: target app is missing and could not be found again:"
-      dim  "    $src_app"
+      dim  "    $(uiw_tilde "$src_app")"
       return 1
     fi
   fi
@@ -660,7 +660,7 @@ cmd_rebuild() {
     case "$1" in
       --all|-a) all=1; shift ;;
       -*) die "Unknown option for rebuild: $1" ;;
-      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1"; shift ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
     esac
   done
   [ -n "$want" ] || [ "$all" -eq 1 ] \

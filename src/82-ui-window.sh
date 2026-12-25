@@ -87,8 +87,9 @@ uiw_bad() {
   uiw_refuse "The window asked for something this aidentity does not know. Close the window and open it again."
 }
 
-# A path as a person reads it, with ~ for the home folder: a window can be on
-# a shared screen, and the home folder carries the account's name.
+# A path as a person reads it, with ~ for the home folder, which carries the
+# account's name: a window can be on a shared screen, and doctor's report is
+# pasted into public issues.
 uiw_tilde() {
   case "$1" in
     "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;

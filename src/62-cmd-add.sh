@@ -245,8 +245,9 @@ create_profile() {
   # Called directly, NOT via $(…). In a command substitution the builder runs in
   # a subshell, so a failure there could not stop the caller printing
   # "✓ Created" after a failed build.
-  local had_data=0
+  local had_data=0 used=0
   [ -n "$data_dir" ] && [ -d "$data_dir" ] && had_data=1
+  [ "$had_data" -eq 1 ] && profile_has_data "$data_dir" && used=1
   if ! build_launcher "$src_app" "$profile" "$data_dir" "$label" "$badge" "$hex" "$kind" "$extras"; then
     # Leave no empty directory behind for `prune` to report later.
     [ "$had_data" -eq 0 ] && [ -n "$data_dir" ] && rmdir "$data_dir" 2>/dev/null
@@ -294,9 +295,13 @@ create_profile() {
   info ""
   info "${C_BOLD}Next:${C_RESET}"
   printf '  1. Open it:      aidentity open "%s"\n' "$label"
-  printf '  2. Sign in with the other account in the window that appears.\n'
+  if [ "$used" -eq 1 ]; then
+    printf '  2. Its folder was here already. Sign in only if it asks you to.\n'
+  else
+    printf '  2. Sign in with the other account in the window that appears.\n'
+  fi
   if app_running "$src_app"; then
-    printf '     %s is open already: quit it for this first sign-in. A browser\n' "$app_name"
+    printf '     %s is open already: quit it before you sign in. A browser\n' "$app_name"
     printf '     sign-in goes back to the %s that started first, not to this one.\n' "$app_name"
   fi
   printf '  3. Keep it handy: drag %s from Finder onto your Dock.\n' "$(basename "$dst")"

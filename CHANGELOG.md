@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- When no launcher has the name you typed, the message suggests the ones you
+  may mean. `aidentity open Work` names `Claude Work`.
 - A launcher that this version builds shows a message when its app is gone, with
   the command that fixes it. Before, a click on it did nothing.
 
@@ -17,8 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - This release changes the launchers, so run `aidentity doctor --fix` once
   after the update. From now on, `doctor` lists a launcher only when it needs
   a rebuild, and not after every update.
+- `aidentity list` and the menu say "not running" for a profile that is not
+  open, and "not opened yet" for a new one. They said "in use" and "signed out
+  / new". `list --json` keeps the old words, so scripts keep working.
 - The letter on a light badge, such as yellow or white, is black. A white one
   could not be read.
+- `aidentity doctor` writes `~` for your home folder, so the output you paste
+  into a bug report no longer holds your Mac user name. It still names your
+  profiles.
 
 ### Fixed
 
@@ -52,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The set-up lines for tab completion work on a Mac with no other shell
   set-up: bash reads `~/.bash_profile` there, and the zsh script starts zsh's
   completion itself when nothing else did.
+- `aidentity add` says so when the profile's folder still holds an app's data.
+  It told you to sign in.
 - The installer stops instead of replacing a Homebrew copy, or a file called
   `aidentity` that is something else.
 - The guide takes the uninstaller from the latest release, not from `main`.
