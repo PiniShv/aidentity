@@ -134,6 +134,9 @@ cmd_rename() {
   local app; app=$(launcher_for "$from") || exit 1
   validate_profile_name "$to" || exit 1
   from=$(bundle_name "$app")
+  # Only the symlink would go, and the launcher behind it would open signed out.
+  [ ! -L "$app" ] || die "'$from' is a symlink, not a launcher. Rename the launcher it leads to, or
+    move that launcher back here in its place, then re-run."
 
   local src_app old_data profile badge hex kind=""
   src_app=$(plist_get "$app" "AIdentityTargetApp")
@@ -165,10 +168,15 @@ cmd_rename() {
     die "There is already something at $new_app. Pick another name."
   fi
 
-  local new_data="" moved=0
+  local new_data="" moved=0 others="" rc=0 renaming=1   # build_launcher reads renaming
   if [ "$kind" != "main" ]; then
     [ -n "$new_slug" ] || die "Cannot derive a profile directory from '$new_label'."
     new_data="$DATA_ROOT/$new_slug"
+
+    # A copy of the launcher, made in Finder say, opens this folder too. This
+    # search can take seconds, so it comes before the checks: what they find
+    # must still be true when the data is moved.
+    others=$(launchers_sharing "$old_data" "$app") || rc=$?
 
     # Renaming while the app is open would move the directory out from under a
     # live Chromium instance.
@@ -195,6 +203,10 @@ cmd_rename() {
       data_is_ours "$old_data" || die "'$from' records a profile directory outside the aidentity
     data root, so renaming it is not safe:
       $old_data"
+      [ "$rc" -ne 1 ] || die "Could not look through every launcher for one that uses the same profile
+    directory, so nothing was renamed. Check that every folder in $APPS_DIR can be read."
+      [ -z "$others" ] || die "Another launcher uses the same profile directory, and would open signed out: $others
+    Remove that launcher first (without --purge, so the data stays), then rename."
       mv "$old_data" "$new_data" || die "Could not move the profile directory to $new_data"
       moved=1
       RENAME_UNDO="$new_data|$old_data"
@@ -222,7 +234,7 @@ cmd_rename() {
   # locked file's bundle hollow, without its Info.plist, so it was no longer
   # recognised as ours and rm refused it. A bundle that cannot be moved stays
   # whole and recognisable.
-  if ! [ "$app" -ef "$new_app" ]; then
+  if ! [ "$app" -ef "$new_app" ] && is_our_launcher "$app"; then
     BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-rename.XXXXXX" 2>/dev/null) || BUILD_STAGE=""
     if [ -z "$BUILD_STAGE" ] || ! mv "$app" "$BUILD_STAGE/" 2>/dev/null; then
       _cleanup_stage

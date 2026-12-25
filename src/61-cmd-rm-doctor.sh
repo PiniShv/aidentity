@@ -47,6 +47,9 @@ cmd_rm() {
     [ "$reply" = "yes" ] || die "Cancelled."
   fi
 
+  # Asked again: the question can wait for minutes.
+  assert_ours "$app"
+
   # Launchers built before restore records existed get one now, while the
   # launcher still says what it was — so the hint below always works. With
   # --purge too: the data goes to the Trash, and once it is moved back,
@@ -151,7 +154,7 @@ cmd_rm() {
 # that does not exist yet is matched by its path as recorded: add asks before
 # it makes one, and a launcher can still record a folder that was removed.
 # The launcher left out is matched by -ef, so a symlink to it is left out
-# too. That is safe for add only because build_launcher never builds through
+# too. That is safe only because build_launcher and rename never work through
 # a symlink: the launcher behind it would stay, on the same folder.
 launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
   local id="" app d list names="" seen=" " app_id rc=0
@@ -275,23 +278,22 @@ launcher_findings() { # launcher, launcher list
 # Repair what launcher_findings marks "fix": a rebuild for anything about the
 # launcher itself, chmod 700 for the profile folder's mode. Profile data inside
 # the folder is never read or changed.
-fix_launcher() { # launcher, launcher list
-  local app="$1" findings data rebuild=0 rc=0
-  findings=$(launcher_findings "$app" "$2")
+fix_launcher() { # launcher, its findings
+  local app="$1" findings="$2" data rebuild=0
   case "$findings" in
     *"fix"$'\t'"its app moved"*|*"fix"$'\t'"built by"*|*"fix"$'\t'"its launcher script"*|*"fix"$'\t'"no restore record"*) rebuild=1 ;;
   esac
   data=$(plist_get "$app" AIdentityDataDir)
   case "$findings" in
     *"fix"$'\t'"other users can read"*)
-      if data_is_ours "$data" && [ -d "$data" ]; then chmod 700 "$data" || rc=1; fi ;;
+      if data_is_ours "$data" && [ -d "$data" ]; then chmod 700 "$data"; fi ;;
   esac
   # A launcher whose folder lies outside the data root needs a person: a
   # rebuild would recreate that folder wherever the plist says.
   if [ -n "$data" ] && ! data_is_ours "$data"; then rebuild=0; fi
-  # Its notes (an app that moved, a 1.0.0 badge reset) are worth seeing.
-  if [ "$rebuild" -eq 1 ]; then rebuild_one "$app" | sed 's/^/    /' || rc=1; fi
-  return "$rc"
+  # Never in a pipe: that runs it in a subshell, without the traps that put the
+  # old launcher back, and Ctrl-C there left no launcher at all.
+  [ "$rebuild" -eq 0 ] || rebuild_one "$app"
 }
 
 # What the last doctor in this shell found: how many problems, and how many of
@@ -351,27 +353,30 @@ cmd_doctor() {
   if [ "${#launchers[@]}" -gt 0 ]; then
     info ""
     info "${C_BOLD}Profiles${C_RESET}"
-    local findings kind msg failed=0 nl=$'\n'
+    local findings kind msg name failed=0 nl=$'\n'
     for app in "${launchers[@]}"; do
+      shown name "$(bundle_name "$app")"
       findings=$(launcher_findings "$app" "$found")
       # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
       if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
-        if fix_launcher "$app" "$found"; then
-          printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$(bundle_name "$app")" "$(dim "— fixed")"
-        else
-          failed=$((failed+1))
-        fi
+        fix_launcher "$app" "$findings"
         findings=$(launcher_findings "$app" "$found")
+        # Fixed is what is no longer found, whatever the repair said.
+        if [[ $nl$findings == *"${nl}fix"* ]]; then
+          failed=$((failed+1))
+        else
+          printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$name" "$(dim "— fixed")"
+        fi
       fi
       if [ -z "$findings" ]; then
-        [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$(bundle_name "$app")"
+        [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$name"
         continue
       fi
       while IFS="$(printf '\t')" read -r kind msg; do
         [ -n "$kind" ] || continue
         problems=$((problems+1))
         [ "$kind" = "fix" ] && fixable=$((fixable+1))
-        printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$(bundle_name "$app")" "$msg"
+        printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$name" "$msg"
       done <<EOF
 $findings
 EOF

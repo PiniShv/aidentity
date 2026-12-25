@@ -117,6 +117,23 @@ assert_eq "no staging directory is left behind" "0" \
 ai rm "Fake Safe" --purge -y
 
 
+# A copy made in Finder opens the same folder. A rename moves that folder, and
+# the copy would then open signed out.
+ai add "$ELECTRON_APP" --profile Pair
+printf 'session\n' > "$DATA/fake-pair/Cookies"
+cp -R "$APPS/Fake Pair.app" "$APPS/Pair Copy.app"
+ai rename "Fake Pair" Moved
+assert_rc_nonzero "rename refuses while a copy of the launcher uses the folder" "$RUN_RC" "$RUN_OUT"
+assert_contains "and names the copy" "$RUN_OUT" "Pair Copy"
+assert_dir "the launcher keeps its name" "$APPS/Fake Pair.app"
+assert_file "and the session stays where both look for it" "$DATA/fake-pair/Cookies"
+rm -rf "$APPS/Pair Copy.app"
+ai rename "Fake Pair" Moved
+assert_rc "without the copy it renames" 0 "$RUN_RC" "$RUN_OUT"
+assert_file "and takes the session along" "$DATA/fake-moved/Cookies"
+ai rm "Fake Moved" --purge -y
+
+
 group "status, permissions and option values"
 
 ai add "$ELECTRON_APP" --profile Used

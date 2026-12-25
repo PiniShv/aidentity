@@ -81,7 +81,8 @@ USAGE
 
 OLD is the launcher name that 'aidentity list' shows. NEW is the new profile
 name, without the app name. The profile's data folder moves with it, so the
-account stays signed in. It stops if the profile is running.
+account stays signed in. It stops if the profile is running, or if another
+launcher uses the same folder.
 
 EXAMPLES
   aidentity rename "Claude Work" Client
