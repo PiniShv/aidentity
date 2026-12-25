@@ -65,7 +65,7 @@ ai rm "Fake Hint" --purge -y
 
 # prune moves what it finds to the Trash, and says so.
 trash_reset
-mkdir -p "$DATA/fake-orphan-a" "$DATA/fake-orphan-b"
+make_orphan "$DATA/fake-orphan-a" "$DATA/fake-orphan-b"
 printf 'session\n' > "$DATA/fake-orphan-a/Cookies"
 ai_in "no" prune
 assert_contains "prune asks to move them to the Trash" "$RUN_OUT" "Move 2 orphaned profile(s) to the Trash?"
@@ -80,15 +80,15 @@ assert_no_dir "both are gone from the data root" "$DATA/fake-orphan-a"
 assert_contains "it counts them" "$RUN_OUT" "Moved 2 orphaned profile(s) to the Trash."
 assert_contains "and says where each went" "$RUN_OUT" "fake-orphan-a is now at: $SB_TRASH/fake-orphan-a 2"
 assert_contains "and how to undo it" "$RUN_OUT" "To undo, move a folder back into $DATA"
-assert_contains "neither has a restore record, so the hint is add" "$RUN_OUT" "aidentity add <app> --profile <name>"
+assert_contains "neither has a restore record that works, so the hint is add" "$RUN_OUT" "aidentity add <app> --profile <name>"
 assert_not_contains "and not restore" "$RUN_OUT" "run: aidentity restore"
 assert_not_contains "and never that it removed or deleted them" "$RUN_OUT" "Removed"
 
-# One with a restore record and one without: the hint names restore for the
-# first and add for the second.
+# One that restore can bring back and one that it cannot: the hint names
+# restore for the first and add for the second.
 ai add "$ELECTRON_APP" --profile Kept
 ai rm "Fake Kept" -y
-mkdir -p "$DATA/fake-orphan-d"
+make_orphan "$DATA/fake-orphan-d"
 ai prune -y
 assert_rc "a prune with both kinds exits 0" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "restore, for the one marked so" "$RUN_OUT" 'Then, for one marked "can be restored" above, run: aidentity restore'
@@ -99,7 +99,7 @@ assert_rc "following the restore hint brings it back" 0 "$RUN_RC" "$RUN_OUT"
 ai rm "Fake Kept" --purge -y
 trash_reset
 
-mkdir -p "$DATA/fake-orphan-c"
+make_orphan "$DATA/fake-orphan-c"
 mkdir -p "$SB_TRASH"
 chmod 500 "$SB_TRASH"
 ai prune -y
@@ -140,7 +140,7 @@ trash_reset
 ai add "$ELECTRON_APP" --profile Back
 printf 'session\n' > "$DATA/fake-back/Cookies"
 ai rm "Fake Back" -y
-mkdir -p "$DATA/fake-orphan-e"
+make_orphan "$DATA/fake-orphan-e"
 answer_late 'ai restore "Fake Back"' yes prune
 assert_rc "prune exits 0" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "the folder was listed" "$RUN_OUT" 'can be restored: aidentity restore "Fake Back"'
@@ -155,7 +155,7 @@ trash_reset
 
 # Not knowing is not "no launcher": a folder in the launcher directory that
 # cannot be read could hold one. prune then lists nothing and asks nothing.
-mkdir -p "$DATA/fake-unsure" "$APPS/Private"
+make_orphan "$DATA/fake-unsure"; mkdir "$APPS/Private"
 chmod 000 "$APPS/Private"
 ai_in yes prune
 chmod 755 "$APPS/Private"
@@ -169,9 +169,9 @@ assert_dir "and keeps the folder" "$DATA/fake-unsure"
 answer_late 'chmod 000 "$APPS/Private"' yes prune
 chmod 755 "$APPS/Private"
 assert_rc_nonzero "a search that fails after the question exits non-zero too" "$RUN_RC" "$RUN_OUT"
-assert_contains "it skips the folder, and says why" "$RUN_OUT" "Skipping fake-unsure — could not search all of $APPS for a launcher that uses it."
+assert_contains "it skips the folder, and says why" "$RUN_OUT" "Skipping fake-unsure — could not search everywhere for a launcher that uses it."
 assert_dir "and keeps it" "$DATA/fake-unsure"
-rmdir "$APPS/Private" "$DATA/fake-unsure"
+rmdir "$APPS/Private"; rm -r "$DATA/fake-unsure"
 
 # Opened while the question waits: a pgrep that reports the profile only once
 # the flag file is there.
@@ -194,22 +194,22 @@ ai restore "Fake Late"
 ai rm "Fake Late" --purge -y
 # prune asks too, before each folder.
 make_pgrep_stubs
-mkdir -p "$BUSY_DATA"
+make_orphan "$BUSY_DATA"
 PATH="$PGREP_STUB:$PATH" ai prune -y
 assert_contains "prune skips a folder something runs on" "$RUN_OUT" "Skipping fake-busy — something is running on it."
 assert_dir "and keeps it" "$BUSY_DATA"
-rmdir "$BUSY_DATA"
+rm -r "$BUSY_DATA"
 
 # With no terminal to answer on, prune moves nothing.
-mkdir -p "$DATA/fake-noterm"
+make_orphan "$DATA/fake-noterm"
 ai prune
 assert_rc_nonzero "prune with no terminal exits non-zero" "$RUN_RC" "$RUN_OUT"
 assert_contains "it says why" "$RUN_OUT" "Nothing to confirm with."
 assert_dir "and moves nothing" "$DATA/fake-noterm"
-rmdir "$DATA/fake-noterm"
+rm -r "$DATA/fake-noterm"
 
 # A symlink in the data root that leads out of it is never followed out.
-mkdir -p "$SB/outside-prune"
+make_orphan "$SB/outside-prune"
 printf 'keep\n' > "$SB/outside-prune/keep.txt"
 ln -s "$SB/outside-prune" "$DATA/fake-pointer"
 ai prune -y
@@ -220,6 +220,116 @@ if [ -L "$DATA/fake-pointer" ]; then _pass "and so does the link"; else _fail "a
 rm -f "$DATA/fake-pointer"
 rm -rf "$SB/outside-prune"
 trash_reset
+
+
+group "prune takes profiles only"
+
+# AIDENTITY_DATA_ROOT can be any folder, with other things in it: photos, or the
+# data of an app's original account.
+mkdir -p "$DATA/Holiday photos" "$DATA/Fake/Default"
+printf 'x\n' > "$DATA/Holiday photos/one.jpg"
+printf 'session\n' > "$DATA/Fake/Cookies"
+make_orphan "$DATA/fake-old" "$DATA/fake-older"
+ai doctor
+assert_contains "doctor counts the profile folders only" "$RUN_OUT" "2 profile folder(s) have no launcher"
+ai prune -y
+assert_contains "prune moves those" "$RUN_OUT" "Moved 2 orphaned profile(s) to the Trash."
+assert_dir "to the Trash" "$SB_TRASH/fake-old"
+assert_file "a folder that is not a profile stays" "$DATA/Holiday photos/one.jpg"
+assert_file "and so does an app's own data" "$DATA/Fake/Cookies"
+ai prune -y
+assert_rc "with nothing else there, prune has nothing to do" 0 "$RUN_RC" "$RUN_OUT"
+assert_contains "and says so" "$RUN_OUT" "every profile has a launcher"
+rm -rf "$DATA/Holiday photos" "$DATA/Fake"
+trash_reset
+# aidentity's own folder holds profiles only, and one from before 1.2.0 has no
+# record. HOME is in the sandbox.
+OWN_ROOT="$HOME/Library/Application Support/aidentity/profiles"
+mkdir -p "$OWN_ROOT/fake-early/Default"
+AIDENTITY_DATA_ROOT='' ai prune -y
+assert_dir "in aidentity's own folder, one without a record is a profile too" "$SB_TRASH/fake-early"
+rm -rf "$HOME/Library/Application Support/aidentity"
+trash_reset
+
+# A step of the search that fails is not "no launcher found".
+ai add "$ELECTRON_APP" --profile Steps
+printf 'session\n' > "$DATA/fake-steps/Cookies"
+AWK_STUB="$SANDBOX/stub-awk"; mkdir -p "$AWK_STUB"
+printf '#!/bin/sh\nexit 1\n' > "$AWK_STUB/awk"; chmod +x "$AWK_STUB/awk"
+PATH="$AWK_STUB:$PATH" ai prune -y
+assert_rc_nonzero "prune stops when a step of the search fails" "$RUN_RC" "$RUN_OUT"
+assert_file "and the profile that has a launcher stays" "$DATA/fake-steps/Cookies"
+ai rm "Fake Steps" --purge -y
+trash_reset
+
+
+group "a Launch Services that does not answer"
+
+# It is told about each new launcher, and can take minutes to answer. add goes
+# on without it, and leaves nothing waiting for it.
+LS_BUSY="$SANDBOX/ls-busy.sh"
+cat > "$LS_BUSY" <<STUB
+function $LSREG {
+  exec /bin/sh -c 'printf "%s\n" "\$\$" "\$*" > "$SANDBOX/ls-asked"; exec /bin/sleep 300' sh "\$@"
+}
+STUB
+BASH_ENV="$LS_BUSY" ai add "$ELECTRON_APP" --profile Unasked
+assert_rc "add ends" 0 "$RUN_RC" "$RUN_OUT"
+assert_contains "and made the launcher" "$RUN_OUT" "Created Fake Unasked"
+assert_eq "which it had told Launch Services about" "-f $APPS/Fake Unasked.app" "$(sed -n 2p "$SANDBOX/ls-asked")"
+if kill -0 "$(head -1 "$SANDBOX/ls-asked")" 2>/dev/null; then _fail "nothing is left waiting" "still running"
+else _pass "nothing is left waiting"; fi
+ai rm "Fake Unasked" --purge -y
+trash_reset
+
+
+group "a Spotlight that does not answer"
+
+# The commands that only look for launchers go on without it. The ones that
+# move data to the Trash keep the data: Spotlight may know of a launcher.
+BASH_ENV="$SPOT_BUSY" ai add "$ELECTRON_APP" --profile Busy
+assert_rc "add goes on" 0 "$RUN_RC" "$RUN_OUT"
+assert_contains "and says that the search was cut short" "$RUN_OUT" "Spotlight did not answer within 5 seconds"
+assert_dir "the launcher is made" "$APPS/Fake Busy.app"
+BASH_ENV="$SPOT_BUSY" ai doctor
+assert_contains "doctor counts it as a problem" "$RUN_OUT" "1 problem"
+printf 'session\n' > "$DATA/fake-busy/Cookies"
+BASH_ENV="$SPOT_BUSY" ai rm "Fake Busy" --purge -y
+assert_rc_nonzero "rm --purge cannot finish" "$RUN_RC" "$RUN_OUT"
+assert_contains "and says so" "$RUN_OUT" "Profile data kept"
+assert_file "the data stays" "$DATA/fake-busy/Cookies"
+BASH_ENV="$SPOT_BUSY" ai_in yes prune
+assert_rc_nonzero "prune stops" "$RUN_RC" "$RUN_OUT"
+assert_contains "and says why" "$RUN_OUT" "Run this again when Spotlight answers."
+assert_not_contains "before its question" "$RUN_OUT" "Type yes to confirm"
+assert_file "the data stays" "$DATA/fake-busy/Cookies"
+BASH_ENV="$SPOT_BUSY" ai restore "Fake Busy"
+assert_rc "restore brings the launcher back" 0 "$RUN_RC" "$RUN_OUT"
+assert_dir "as before" "$APPS/Fake Busy.app"
+BASH_ENV="$SPOT_BUSY" ai rename "Fake Busy" Calm
+assert_rc "rename goes on" 0 "$RUN_RC" "$RUN_OUT"
+assert_file "and takes the data along" "$DATA/fake-calm/Cookies"
+ai rm "Fake Calm" --purge -y
+assert_no_dir "with an answer from Spotlight, the data goes" "$DATA/fake-calm"
+trash_reset
+
+# The limit itself, on the real clock, and Ctrl-C while it runs. Either way no
+# search is left behind.
+SPOT_HANG="$SANDBOX/stub-spot-hang"; SPOT_PID="$SANDBOX/spot-pid"
+mkdir -p "$SPOT_HANG"
+printf '#!/bin/sh\necho $$ > "%s.new"; mv "%s.new" "%s"\nexec sleep 60\n' "$SPOT_PID" "$SPOT_PID" "$SPOT_PID" > "$SPOT_HANG/mdfind"
+chmod +x "$SPOT_HANG/mdfind"
+rm -f "$SPOT_PID"; SPOT_T=$SECONDS
+PATH="$SPOT_HANG:$PATH" libcall spotlight query
+SPOT_T=$((SECONDS - SPOT_T))
+assert_rc "a search that does not end is ended" 1 "$RUN_RC" "$RUN_OUT"
+if [ "$SPOT_T" -ge 5 ] && [ "$SPOT_T" -le 30 ]; then _pass "after about 5 seconds"; else _fail "after about 5 seconds" "it took $SPOT_T"; fi
+if kill -0 "$(cat "$SPOT_PID")" 2>/dev/null; then _fail "and its process is gone"; else _pass "and its process is gone"; fi
+rm -f "$SPOT_PID"
+PATH="$SPOT_HANG:$PATH" ai_int "$SPOT_PID" doctor
+assert_rc "Ctrl-C during the search ends the command" 130 "$RUN_RC" "$RUN_OUT"
+assert_not_contains "at once" "$RUN_OUT" "did not answer"
+if kill -0 "$(cat "$SPOT_PID")" 2>/dev/null; then _fail "and the search"; else _pass "and the search"; fi
 
 
 group "rename and rebuild edge cases"
@@ -285,7 +395,7 @@ rm -f "$SB/apps-link"
 # and deletes it while the launcher stays. Only scan_launchers runs here; the
 # removal functions are never called by the suite.
 mv "$APPS/Fake Linkapps.app" "$APPS/Filed/"
-mkdir -p "$DATA/left-behind"
+make_orphan "$DATA/left-behind"
 # `set --` first: a sourced file sees the caller's arguments, and uninstall.sh
 # reads $1 as an option.
 SCAN=$(HOME="$SANDBOX/tty-home" "$BASH_BIN" -c 'lib=$1; set --; . "$lib" >/dev/null 2>&1; scan_launchers
@@ -307,7 +417,7 @@ rm -f "$APPS/Fake Linkapps.app"
 mv "$SB/apps-elsewhere/Fake Linkapps.app" "$APPS/Filed/"
 rmdir "$SB/apps-elsewhere"
 mv "$APPS/Filed/Fake Linkapps.app" "$APPS/"
-rmdir "$APPS/Filed" "$DATA/left-behind"
+rmdir "$APPS/Filed"; rm -r "$DATA/left-behind"
 ai rm "Fake Linkapps" --purge -y
 
 # Folder lists are split on ':' only. A * or ? in a folder name used to be
@@ -405,7 +515,7 @@ assert_no_dir "with nothing nested inside it" "$APPS/previous.app/previous.app"
 rm -rf "$APPS/previous.app" "$DATA/fake-prev"
 
 # A recorded profile path that is a symlink: its target is claimed, not orphaned.
-mkdir -p "$DATA/moved-here"
+make_orphan "$DATA/moved-here"
 printf 'session\n' > "$DATA/moved-here/Cookies"
 ai add "$ELECTRON_APP" --profile Linked2
 rm -rf "$DATA/fake-linked2"

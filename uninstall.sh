@@ -497,6 +497,39 @@ LEFT_BEHIND=0
 # Profile folders moved to the Trash, for the note on how to put one back.
 MOVED_DATA=0
 
+# These three are copies of aidentity's own; scripts/guards.sh compares them.
+
+# Run a command, but for about that many seconds at most: then it is stopped,
+# and the status is 1. Call it in a subshell: it sets a trap.
+within() { # seconds, command...
+  local end=$((SECONDS + $1 + 1))
+  shift
+  "$@" 2>/dev/null &
+  trap 'kill "$!" 2>/dev/null; exit 130' INT TERM HUP
+  while kill -0 "$!" 2>/dev/null; do
+    [ "$SECONDS" -lt "$end" ] || { kill "$!" 2>/dev/null; return 1; }
+    sleep 0.05
+  done
+}
+
+# What Spotlight finds for a query, or 1, after saying so, when it does not
+# answer.
+spotlight() { # query -> paths
+  command -v mdfind >/dev/null 2>&1 || return 0
+  within 5 mdfind "$1" && return 0
+  warn "Spotlight did not answer within 5 seconds, so only the launcher folder and the app folders were searched."
+  return 1
+}
+
+# Whether a folder in the data root is a profile's, asked before one is moved to
+# the Trash. aidentity's own folder holds nothing else. A folder that a person
+# chose (AIDENTITY_DATA_ROOT) can hold anything, another app's data too, so
+# there only the restore record tells. A profile from before 1.2.0 that never
+# got one stays there.
+is_profile_dir() { # folder
+  [ -z "${AIDENTITY_DATA_ROOT:-}" ] || [ -f "$1/.aidentity-profile.plist" ]
+}
+
 # Every aidentity launcher, one path per line: the launcher directory and
 # folders inside it (followed with -H when it is a symlink), the app folders
 # (AIDENTITY_APP_DIRS, as aidentity itself searches them), and what Spotlight
@@ -510,16 +543,17 @@ MOVED_DATA=0
 #
 # Returns non-zero, after printing what it did find, when part of the launcher
 # directory could not be searched (a folder in it that cannot be read), as
-# aidentity's own all_launchers does: a launcher there would go unseen, and
-# its data would look like no launcher's. The app folders and Spotlight are
-# extra places, searched as far as they can be.
+# aidentity's own all_launchers does, or when Spotlight did not answer: a
+# launcher there would go unseen, and its data would look like no launcher's.
+# The app folders are searched as far as they can be.
 discover_launchers() {
-  local app dir id ids=" " rc=0 filed="" DIRS=()
+  local app dir id ids=" " rc=0 filed="" elsewhere DIRS=()
   split_dirs "${AIDENTITY_APP_DIRS:-/Applications:$HOME/Applications}"
   if [ -d "$APPS_DIR" ]; then
     filed=$(find -H "$APPS_DIR" -maxdepth 3 -type d -name '.aidentity-*' -prune \
       -o -type d -name '*.app' -print -prune 2>/dev/null) || rc=1
   fi
+  elsewhere=$(spotlight "kMDItemCFBundleIdentifier == 'com.aidentity.*'") || rc=1
   {
     # The top level by glob as well: find's -type d skips a launcher that is
     # itself a symlink, and its data would then look orphaned.
@@ -532,9 +566,7 @@ discover_launchers() {
       find -H "$dir" -maxdepth 2 -type d -name '.aidentity-*' -prune \
         -o -type d -name '*.app' -print -prune 2>/dev/null || true
     done
-    if command -v mdfind >/dev/null 2>&1; then
-      mdfind "kMDItemCFBundleIdentifier == 'com.aidentity.*'" 2>/dev/null || true
-    fi
+    [ -z "$elsewhere" ] || printf '%s\n' "$elsewhere"
   } | awk 'NF && !seen[$0]++' | while IFS= read -r app; do
     case "$app" in */.aidentity-*|*/.Trash/*|*/.Trashes/*) continue ;; esac
     # One folder by two paths (a symlinked launcher folder) is one launcher. A
@@ -592,7 +624,7 @@ EOF
     [ -d "$d" ] || continue
     id=$(dir_id "$d") || continue
     case "$claimed" in *" $id "*) continue ;; esac
-    data_is_ours "$d" || continue
+    data_is_ours "$d" && is_profile_dir "$d" || continue
     ORPHANS+=("$d")
   done
   return "$rc"
@@ -799,8 +831,8 @@ remove_launchers() {
     claimed="$claimed$kept"
   else
     searched=0
-    warn "Kept all profile data — could not search all of $APPS_DIR for a launcher that uses it."
-    dim "    Make every folder in it readable, then re-run this script to move the data to the Trash."
+    warn "Kept all profile data — could not search everywhere for a launcher that uses it."
+    dim "    Re-run this script to move the data to the Trash."
     LEFT_BEHIND=$((LEFT_BEHIND + 1))
   fi
 
@@ -861,13 +893,13 @@ main() {
   remove_binary
 
   # Stopped before the question, as a running profile is: a launcher in a
-  # folder that cannot be read is not listed, and its data would be listed
-  # as no launcher's and moved.
+  # folder that cannot be read, or one that only Spotlight knows, is not
+  # listed, and its data would be listed as no launcher's and moved.
   if ! scan_launchers; then
-    die "Could not search all of $APPS_DIR — part of it cannot be read.
-    A launcher kept there would be missed, and its profile data moved to the Trash
-    while it still uses it. So no launchers or profile data were removed.
-    Make every folder in it readable, then re-run this script."
+    die "Could not search everywhere for launchers. One that was missed would lose its
+    profile data to the Trash while it still uses it, so no launchers or profile
+    data were removed. Make every folder in $APPS_DIR readable, then re-run this
+    script. If Spotlight did not answer, try again later or restart your Mac first."
   fi
 
   if [ "${#LAUNCHERS[@]}" -eq 0 ] && [ "${#ORPHANS[@]}" -eq 0 ]; then
@@ -894,6 +926,8 @@ main() {
     # not claim otherwise.
     if [ "$LEFT_BEHIND" -eq 0 ] && [ ! -d "$DATA_ROOT" ]; then
       ok "Done. aidentity is gone from this Mac."
+    elif [ "$LEFT_BEHIND" -eq 0 ]; then
+      warn "Done, but this folder is still there, with whatever else is in it: $DATA_ROOT"
     else
       warn "Done, but some things were left in place — see the messages above."
       [ -d "$DATA_ROOT" ] && dim "    Still there: $DATA_ROOT"

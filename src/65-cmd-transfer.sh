@@ -276,7 +276,7 @@ import_folder_owner() { # launcher name, data dir
   local list app app_id d seen=" " id i=0
   if [ "$IMPORT_OWNERS_READ" -eq 0 ]; then
     IMPORT_OWNERS_READ=1
-    list=$(all_launchers) || IMPORT_SEARCH_FAILED=1
+    list=$(all_launchers) || [ $? -eq 2 ] || IMPORT_SEARCH_FAILED=1
     while IFS= read -r app; do
       [ -n "$app" ] || continue
       # One launcher can be found under two spellings: read it once.

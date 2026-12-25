@@ -157,6 +157,13 @@ LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchService
 export BASH_ENV="$SANDBOX/bash-env.sh"
 printf 'function %s { :; }\n' "$LSREG" > "$BASH_ENV"
 
+# A run with BASH_ENV="$SPOT_BUSY" has a Spotlight that does not answer, and
+# need not sit out the wait for it: each sleep moves the script's clock on.
+SPOT_BUSY="$SANDBOX/spotlight-busy.sh"
+{ cat "$BASH_ENV"
+  printf '%s\n' 'mdfind() { exec /bin/sleep 30; }' 'sleep() { SECONDS=$((SECONDS + 10)); }'
+} > "$SPOT_BUSY"
+
 # Reached only through the EXIT trap installed below.
 cleanup() {
   # A disk image attached as a second volume is detached first, kept sandbox
@@ -286,6 +293,27 @@ ai_stdout() {
   RUN_RC=$?
   RUN_ERR=$(cat "$SANDBOX/stderr")
   return 0
+}
+
+# Same, but in a session of its own that gets Ctrl-C (SIGINT to every process
+# in it) once the file $1 is there.
+ai_int() { # file, arguments
+  local flag="$1"; shift
+  RUN_OUT=$(/usr/bin/perl -MPOSIX -e '
+    my $flag = shift; my $pid = fork; die "fork: $!\n" unless defined $pid;
+    if (!$pid) { POSIX::setsid(); $SIG{INT} = "DEFAULT"; exec @ARGV or exit 127 }
+    for (1 .. 800) { last if -e $flag; select undef, undef, undef, 0.05 }
+    kill INT => -$pid; waitpid($pid, 0);
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$flag" "$BASH_BIN" "$AIDENTITY" "$@" 2>&1 </dev/null)
+  RUN_RC=$?
+  return 0
+}
+
+# Profile folders that no launcher uses. Their restore records are empty: prune
+# takes them for profiles, and restore cannot use them.
+make_orphan() { # folder...
+  local d
+  for d in "$@"; do mkdir -p "$d"; : > "$d/.aidentity-profile.plist"; done
 }
 
 # Same, but feed a line on stdin (for the rm confirmation prompt).

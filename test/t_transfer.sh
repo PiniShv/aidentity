@@ -731,11 +731,11 @@ assert_not_contains "with no hint to sign in" "$RUN_OUT" "Open each new profile"
 tx rm "Codey Main" -y
 
 # A profile folder that is there already is used, as add uses it: the plan says
-# so, because that profile may be signed in.
+# so, because that profile may be signed in. Spotlight need not answer for that.
 mkdir -p "$VSC_DATA/fake-again"
 printf 'session\n' > "$VSC_DATA/fake-again/Cookies"
 tr_file "$TR_F" "$(tr_entry profile='"Again"')"
-tx import "$TR_F" -y
+BASH_ENV="$SPOT_BUSY" tx import "$TR_F" -y
 assert_contains "the plan says the folder is there" "$RUN_OUT" \
   "create  Fake Again — its profile folder is here already, and is used"
 assert_file "and it is kept" "$VSC_DATA/fake-again/Cookies"

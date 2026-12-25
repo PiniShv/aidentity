@@ -14,9 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command no longer stands still when Spotlight or Launch Services does not
+  answer. `add`, `restore`, `doctor` and `prune` could wait for minutes, with no
+  message. Now they go on after a few seconds. When it is Spotlight, they say
+  so, and `prune`, `rm --purge` and the uninstaller then keep the data, because
+  a launcher could have been missed.
 - `aidentity update` works again for people who share an internet address with
   many others. It asked GitHub in a way that has a limit of requests per hour
   for each address.
+- When `AIDENTITY_DATA_ROOT` names a folder with other things in it, `prune`
+  and the uninstaller leave those alone. They take only the folders that hold
+  aidentity's restore record. Before, they moved every folder there that no
+  launcher uses to the Trash.
+- An app with a line break in its name is refused. `prune` did not see its
+  launcher, and could move the data that the launcher uses.
 - The set-up lines for tab completion work on a Mac with no other shell
   set-up: bash reads `~/.bash_profile` there, and the zsh script starts zsh's
   completion itself when nothing else did.

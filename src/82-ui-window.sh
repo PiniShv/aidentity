@@ -189,11 +189,12 @@ EOF
   printf ']'
 }
 
-# Not knowing which folders still have a launcher is not "none do": when the
-# search was incomplete, nothing is offered for restore.
+# Not knowing which folders still have a launcher is not "none do": when a
+# launcher folder could not be read, nothing is offered for restore. Without an
+# answer from Spotlight the list is, as on a Mac that has it turned off.
 uiw_json_restorable() {
   local d label list ok=true sep=""
-  list=$(orphan_dirs 2>/dev/null) || { ok=false; list=""; }
+  list=$(orphan_dirs 2>/dev/null) || [ $? -eq 2 ] || { ok=false; list=""; }
   printf ',"restorable":['
   while IFS= read -r d; do
     [ -n "$d" ] || continue
@@ -246,7 +247,7 @@ uiw_run() { # command, then its words
 }
 
 uiw_do() { # verb, then its words
-  local verb="${1:-}" list label d twins=0 nl=$'\n'
+  local verb="${1:-}" list label d twins=0 rc=0 nl=$'\n'
   local look=()
   [ $# -eq 0 ] || shift
   uiw_quiet
@@ -291,14 +292,15 @@ uiw_do() { # verb, then its words
       [ $# -eq 1 ] || uiw_bad
       # Only while the folder still has no launcher, as far as can be known:
       # one may have been made for it since the list was read.
-      list=$(orphan_dirs 2>/dev/null) \
-        || uiw_refuse "A folder in $(uiw_tilde "$APPS_DIR") could not be read, so restoring here is not safe now. Check its permissions, then try again."
+      list=$(orphan_dirs 2>/dev/null) || rc=$?
+      [ "$rc" -ne 1 ] || uiw_refuse "A folder in $(uiw_tilde "$APPS_DIR") could not be read, so restoring here is not safe now. Check its permissions, then try again."
       case "$nl$list$nl" in
         *"$nl$1$nl"*) ;;
         *) uiw_refuse "That profile is not in the list of removed profiles any more: it has a launcher again, or its folder was moved. The list is up to date now." ;;
       esac
       label=$(restore_label "$1") || uiw_refuse "That profile's restore record cannot be read any more."
       printf 'aidentity restore %s\n' "$(uiw_q "$label")"
+      [ "$rc" -eq 0 ] || warn "Spotlight did not answer. If you moved this launcher to another folder, there are two now."
       # Typed in a terminal, that restores every removed profile of this name.
       # Here it is one folder, so say which when the name is not the only one.
       while IFS= read -r d; do

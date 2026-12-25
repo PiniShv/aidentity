@@ -286,7 +286,7 @@ chmod 000 "$APPS/Private"
 ai rm "Fake Shared Copy" --purge -y
 chmod 755 "$APPS/Private"
 assert_rc_nonzero "a search that fails stops the move" "$RUN_RC" "$RUN_OUT"
-assert_contains "it says why" "$RUN_OUT" "could not search all of $APPS for another launcher that uses it"
+assert_contains "it says why" "$RUN_OUT" "could not search everywhere for another launcher that uses it"
 assert_contains "and where the data is" "$RUN_OUT" "its data is still at: $DATA/fake-shared"
 assert_file "the data stays" "$DATA/fake-shared/Cookies"
 assert_not_contains "and is never said to be moved" "$RUN_OUT" "Moved the profile data"
@@ -681,6 +681,19 @@ inject_case 'Work" /><key>x</key><string>y</string><!--'
 assert_no_file "no injected command ever ran" "$SB/pwned"
 assert_eq "no launcher was created by any injection attempt" "0" "$(count_launchers)"
 
+# A line break in an app's name would hide its launcher from every list.
+make_electron_app "$SRC/Two
+Lines.app"
+ai add "$SRC/Two
+Lines.app" --profile Broken
+assert_rc_nonzero "an app with a line break in its name is refused" "$RUN_RC" "$RUN_OUT"
+assert_contains "with the reason" "$RUN_OUT" "line break in its path"
+ai apps
+assert_not_contains "and apps does not offer it" "$RUN_OUT" "Lines"
+rm -rf "$SRC/Two
+Lines.app"
+
+
 group "refusals happen for the stated reason"
 
 # Several refusals exit non-zero for more than one possible reason. Checking only
@@ -878,7 +891,7 @@ ai set "Fake Renamed" --no-badge
 assert_rc "set --no-badge succeeds" 0 "$RUN_RC" "$RUN_OUT"
 assert_eq "the badge is cleared" "" "$(plist_key "$APPS/Fake Renamed.app" AIdentityBadge)"
 
-mkdir -p "$DATA/an-orphan"
+make_orphan "$DATA/an-orphan"
 printf 'x\n' > "$DATA/an-orphan/data"
 ai prune -y
 assert_rc "prune succeeds" 0 "$RUN_RC" "$RUN_OUT"
