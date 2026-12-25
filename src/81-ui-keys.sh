@@ -43,8 +43,12 @@ ui_key() {
   return 0
 }
 
-ui_wait_key() { # until a key is typed
-  while :; do ui_key; [ "$UI_KEY" = "TICK" ] || break; done
+ui_wait_key() { # until a key is typed; TERM and HUP count as Esc
+  while :; do
+    ui_key
+    [ -z "$UI_SIG" ] || UI_KEY=ESC
+    [ "$UI_KEY" = "TICK" ] || break
+  done
 }
 
 ui_pause() {
@@ -119,13 +123,23 @@ ui_have_row() {
 # instead of a screen: as a success, or in red when the command failed. A
 # command that printed nothing gets the caller's line for how it ended. A
 # failure with no output is nearly always Ctrl-C, which stops a command before
-# it says anything, so the success line must never stand in for it.
+# it says anything, so the success line must never stand in for it. A failure
+# of more than one line says what to do next, and the footer would cut that:
+# it gets the normal screen.
 ui_footer_run() { # line if it worked, line if it failed, command and its arguments
   local out rc worked="$1" failed="$2"
   shift 2
   UI_BUSY=1
   out=$(ui_run "$@" 2>&1); rc=$?
   UI_BUSY=0
+  if [ "$rc" -ne 0 ] && [[ $out == *$'\n'* ]]; then
+    ui_leave
+    printf '%s\n' "$out"
+    ui_pause
+    ui_enter
+    UI_DIRTY=1
+    return 0
+  fi
   out=$(printf '%s' "$out" | sed "s/${UI_ESC}\[[0-9;]*m//g")
   out=${out//$'\n'/ }
   if [ "$rc" -eq 0 ]; then ui_flash ok "${out:-$worked}"; else ui_flash err "${out:-$failed}"; fi
@@ -241,16 +255,21 @@ ui_do_remove() {
   local name short opts room main=${UI_L_MAIN[$UI_SEL]:-0}
   ui_have_row || return 0
   name=${UI_L_NAME[$UI_SEL]}
-  # The name is cut first, so a narrow window still shows the keys.
-  room=$((UI_COLS - 70)); [ "$room" -ge 8 ] || room=8
-  ui_fit "$name" $((${#name} < room ? ${#name} : room)); short=$UI_FIT
+  # The name is cut first, and below 80 columns the words are fewer, so a
+  # narrow window still shows the name and every key. The app's name goes before
+  # the profile's, which tells two launchers of one app apart.
+  room=$((UI_COLS - 67)); [ "$UI_COLS" -ge 80 ] || room=$((UI_COLS - 34)); [ "$room" -ge 8 ] || room=8
+  short=$name; [ "${#name}" -le "$room" ] || short=${name#"$(bundle_name "${UI_L_TARGET[$UI_SEL]}") "}
+  ui_fit "$short" $((${#short} < room ? ${#short} : room)); short=$UI_FIT
   UI_MSG_STYLE=$C_BOLD; UI_SWATCH=""
   if [ "$main" = "1" ]; then
     opts="k  remove the launcher only   Esc  cancel"
   else
     opts="k  keep the data   p  move data to Trash   Esc  cancel"
   fi
-  if [ "$UI_COLS" -ge 80 ]; then UI_MSG="Remove ${short}?   $opts"; else UI_MSG="$opts   ($short)"; fi
+  if [ "$UI_COLS" -ge 80 ]; then UI_MSG="Remove ${short}?   $opts"
+  elif [ "$main" = "1" ]; then UI_MSG="${short}: k remove  Esc cancel"
+  else UI_MSG="${short}: k keep  p Trash  Esc cancel"; fi
   ui_draw
   ui_wait_key
   ui_msg_clear; UI_DIRTY=1
@@ -357,7 +376,7 @@ cmd_ui() {
   esac
 
   ui_caps
-  UI_TTY=$(tty 2>/dev/null) || UI_TTY=/dev/tty
+  exec 9<&0   # the terminal, for ui_stty
   UI_STTY=$(ui_stty -g) || UI_STTY=""
   # Whatever ends us, the terminal is given back first. TERM and HUP only
   # note the signal: the menu waits in `read -s`, and bash puts back the

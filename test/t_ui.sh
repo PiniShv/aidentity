@@ -250,6 +250,16 @@ assert_contains "the footer says what failed" "$(ui_frame)" "Could not open 'Fak
 assert_not_contains "and does not claim it opened" "$(ui_frame)" "Opening Fake Alpha"
 assert_eq "and the terminal is intact" "same" "$RUN_FLAGS"
 
+# A failure of more than one line says what to do next, and the footer would
+# cut that. It is shown on the normal screen.
+mv "$ELECTRON_APP" "$SB/away.app"
+ui_run_menu 24 80 '\n;<Press any key to return> ;<?1049h>q'
+mv "$SB/away.app" "$ELECTRON_APP"
+assert_rc "an app that is gone leaves the menu running" 0 "$RUN_RC" "$RUN_OUT"
+assert_contains "the first advice is there" "$RUN_OUT" 'put it in an Applications folder, then run: aidentity rebuild "Fake Alpha"'
+assert_contains "and the last, to its end" "$RUN_OUT" "install it again, then open 'Fake Alpha' again."
+assert_eq "and the terminal is intact" "same" "$RUN_FLAGS"
+
 # Success and failure differ only in colour, so these run with colour on.
 NO_COLOR='' ui_pty 24 200 '\nq' /bin/sh -c 'PATH="$1:$PATH"; exec "$2" "$3" ui' x "$UI_FAILOPEN" "$BASH_BIN" "$AIDENTITY"
 assert_contains "with colour on, an open that fails is shown in red" "$(ui_frame)" "${ESC}[31m✗ Could not open 'Fake Alpha'"
@@ -336,16 +346,17 @@ assert_not_contains "and cuts none of it" "$UI_STILL" "…"
 if kill -0 "$UI_QPID" 2>/dev/null; then _pass "and the process still runs"; else _fail "and the process still runs"; fi
 
 # An osascript that finds no app for the PID: the process is not an app, so
-# quit sends it nothing, and the footer says so in red, never as a success.
+# quit sends it nothing and says so, never as a success. That takes more than
+# one line, so it is on the normal screen, to its end.
 UI_QNOAPP="$SANDBOX/ui-quit-no-app"
 mkdir -p "$UI_QNOAPP"
 printf '#!/bin/sh\ncat >/dev/null\necho none\n' > "$UI_QNOAPP/osascript"
 chmod +x "$UI_QNOAPP/osascript"
-NO_COLOR='' ui_pty 24 200 '<4 profiles · 1 running>jjjs;<Nothing was quit>q' \
+NO_COLOR='' ui_pty 24 200 '<4 profiles · 1 running>jjjs;<Press any key to return> ;<?1049h>q' \
   /bin/sh -c 'PATH="$1:$PATH"; exec "$2" "$3" ui' x "$UI_QNOAPP" "$BASH_BIN" "$AIDENTITY"
 assert_rc "s on a profile with no app open, then q, exits 0" 0 "$RUN_RC" "$RUN_OUT"
-assert_contains "the footer says what still runs, in red" "$(ui_frame)" \
-  "${ESC}[31m! 'Quitty Work' has no app open, but these still use its profile folder:"
+assert_contains "it says what still runs" "$RUN_OUT" "'Quitty Work' has no app open, but these still use its profile folder:"
+assert_contains "and that nothing was quit" "$RUN_OUT" "Nothing was quit."
 assert_not_contains "and no frame claims it quit" "$RUN_OUT" "Quit Quitty Work."
 assert_contains "the row still counts as running" "$(ui_frame)" "4 profiles · 1 running"
 if kill -0 "$UI_QPID" 2>/dev/null; then _pass "the process is sent nothing"; else _fail "the process is sent nothing"; fi
@@ -476,6 +487,17 @@ assert_contains "d asks what to remove" "$RUN_OUT" "k  keep the data"
 assert_contains "p says the data goes to the Trash" "$RUN_OUT" "p  move data to Trash"
 ui_run_menu 24 80 'dXq'
 assert_contains "the whole question fits 80 columns" "$RUN_OUT" "Remove Fake Alpha?   k  keep the data   p  move data to Trash   Esc  cancel"
+ai add "$ELECTRON_APP" --profile Personal
+ui_run_menu 24 80 'jjjdXq'
+assert_contains "with a name of 13 characters too" "$RUN_OUT" "Remove Fake Personal?   k  keep the data   p  move data to Trash   Esc  cancel"
+ai rm "Fake Personal" --purge -y
+ui_run_menu 24 60 'dXq'
+assert_contains "a narrow window shows the name and every key" "$RUN_OUT" "Fake Alpha: k keep  p Trash  Esc cancel"
+ui_run_menu 24 42 'dXq'
+assert_contains "a very narrow one names the profile without its app" "$RUN_OUT" " Alpha: k keep  p Trash  Esc cancel"
+assert_not_contains "and does not cut its name" "$RUN_OUT" "…: k keep"
+ui_run_menu 24 60 'jjdXq'
+assert_contains "for a main launcher too" "$RUN_OUT" "Fake Main: k remove  Esc cancel"
 if ui_has_sgr; then _fail "the remove question has no style escapes under NO_COLOR"; else _pass "the remove question has no style escapes under NO_COLOR"; fi
 ui_run_menu 24 100 'jd\033kq'
 assert_contains "a key typed right after Esc is kept: Esc cancels d, then k moves up" "$(ui_frame)" "▸ ○ Fake Alpha"
@@ -631,6 +653,7 @@ case "$3" in
   INT2)  waitfor "quit" 0; sleep 1.7; kill -INT $p
          # A menu that lost the signal is killed, so none is left running.
          /usr/bin/perl -e "sleep 10; kill 9, $p" </dev/null >/dev/null 2>&1 & w=$! ;;
+  HELP)  waitfor "this help" 0; sleep 0.5; kill -TERM $p ;;
   *)     waitfor "quit" 0; sleep 0.5; kill -"$3" $p ;;
 esac
 wait $p; rc=$?
@@ -640,8 +663,8 @@ if [ "$before" = "$after" ]; then f=same; else f=differ; fi
 printf "\n__flags=%s\n" "$f"
 exit "$rc"'
 
-ui_signal() { # signal
-  ui_pty 20 100 '' /bin/sh -c "$UI_BG" ui "$BASH_BIN" "$AIDENTITY" "$1"
+ui_signal() { # signal, [keys]
+  ui_pty 20 100 "${2:-}" /bin/sh -c "$UI_BG" ui "$BASH_BIN" "$AIDENTITY" "$1"
 }
 
 ui_signal TERM
@@ -653,6 +676,32 @@ ui_signal HUP
 assert_rc "SIGHUP ends the menu with 129" 129 "$RUN_RC" "$RUN_OUT"
 assert_eq "and gives the terminal back" "same" "$RUN_FLAGS"
 assert_contains "after leaving the alternate screen" "${RUN_OUT##*"${ESC}[?1049h"}" "${ESC}[?1049l"
+
+ui_signal HELP '?'
+assert_rc "SIGTERM ends it on the help screen too, without a key" 143 "$RUN_RC" "$RUN_OUT"
+assert_eq "and gives the terminal back" "same" "$RUN_FLAGS"
+
+# The terminal itself goes away, as when its window is closed: script holds the
+# other end of it. The menu once stayed behind for good, with nothing to see.
+UI_GONE_PID="$SANDBOX/ui-gone-pid"
+: > "$UI_GONE_PID"; : > "$UI_LOG"
+# Its input stays open, and says nothing, for as long as that file is there.
+while [ -e "$UI_GONE_PID" ]; do sleep 0.2; done \
+  | HOME="$SANDBOX/tty-home" TERM=xterm-256color script -q /dev/null /bin/sh -c 'echo $$ > "$1"; shift; exec "$@"' \
+    x "$UI_GONE_PID" "$BASH_BIN" "$AIDENTITY" ui >> "$UI_LOG" 2>&1 &
+UI_SCRIPT=$!
+ui_wait_log "quit"; UI_DREW=$?
+UI_GONE=$(cat "$UI_GONE_PID"); i=0
+if [ "$UI_DREW" -eq 0 ] && kill -0 "$UI_GONE" 2>/dev/null; then _pass "the menu runs in a terminal of its own"
+else _fail "the menu runs in a terminal of its own" "it drew nothing, or has ended"; fi
+# The file goes first: wait waits for the loop that feeds script, too.
+kill -9 "$UI_SCRIPT"; rm -f "$UI_GONE_PID"; wait "$UI_SCRIPT" 2>/dev/null
+while kill -0 "$UI_GONE" 2>/dev/null && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+if kill -0 "$UI_GONE" 2>/dev/null; then
+  _fail "a closed terminal window ends the menu"; kill -9 "$UI_GONE"
+else
+  _pass "a closed terminal window ends the menu"
+fi
 
 ui_run_menu 20 100 '\003'
 assert_rc "Ctrl-C ends the menu with 130" 130 "$RUN_RC" "$RUN_OUT"
