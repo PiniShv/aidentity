@@ -243,7 +243,7 @@ h3{font-size:1.5rem;line-height:1.16;letter-spacing:-.015em}
 /* ---------- Launcher icons: the app's own icon (the stand-in, assets/app.svg) with the badge
    aidentity draws on it. --b is the badge's colour. ---------- */
 .lic{display:block;width:100%;height:auto;overflow:visible;filter:drop-shadow(0 8px 10px rgba(0,0,0,.22))}
-.lic text{font:700 26.4px var(--sans);letter-spacing:0;fill:#fff;text-anchor:middle;dominant-baseline:central}
+.lic text{font:700 26.4px var(--sans);letter-spacing:0;fill:var(--ink,#fff);text-anchor:middle;dominant-baseline:central}
 .split{display:grid;gap:clamp(36px,6vw,80px);grid-template-columns:minmax(0,1fr);align-items:center}
 @media (min-width:940px){.split{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
 .split .lede{margin-inline:0}
@@ -1291,6 +1291,8 @@ if(pk){
   rove(sw,function(b,focus){
     sw.forEach(function(x){var on=x===b;x.setAttribute('aria-checked',on?'true':'false');x.tabIndex=on?0:-1});
     icon.style.setProperty('--b',b.style.getPropertyValue('--c'));
+    /* White cannot be read on yellow: aidentity draws that letter in black. */
+    icon.style.setProperty('--ink',b.getAttribute('data-c')==='yellow'?'#000':'#fff');
     nm.textContent=b.getAttribute('data-c');
     if(focus)b.focus();
   });

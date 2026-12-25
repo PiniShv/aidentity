@@ -189,6 +189,8 @@ NO_COLOR='' ui_run_menu 24 80 'q'
 assert_contains "with colour on, the badge is drawn in its colour" "$RUN_OUT" "${ESC}[48;5;69m"
 assert_contains "the selected row is highlighted" "$RUN_OUT" "${ESC}[7m"
 assert_eq "the terminal is restored with colour on too" "same" "$RUN_FLAGS"
+libcall eval 'for n in $UI_COLORS; do ui_idx256 "$(color_hex "$n")"; [ "$UI_INK" = 97 ] || echo "$n $UI_INK"; done'
+assert_eq "a white letter cannot be read on yellow: that one is black" "yellow 38;5;16" "$RUN_OUT"
 
 # ai_tty gives the menu a terminal that reports no size (0 by 0): it falls back
 # to 24 rows by 80 columns.

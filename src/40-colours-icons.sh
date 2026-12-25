@@ -88,7 +88,9 @@ function badge(inPath, outPath, letter, hex) {
 
   var attrs = $.NSMutableDictionary.dictionary;
   attrs.setObjectForKey($.NSFont.boldSystemFontOfSize(d * 0.60), "NSFont");
-  attrs.setObjectForKey($.NSColor.whiteColor, "NSColor");
+  // White cannot be read on a light colour, yellow included.
+  var light = 0.299 * r + 0.587 * g + 0.114 * b > 0.59;
+  attrs.setObjectForKey(light ? $.NSColor.blackColor : $.NSColor.whiteColor, "NSColor");
   var s = $.NSString.alloc.initWithUTF8String(letter);
   var ts = s.sizeWithAttributes(attrs);
   s.drawAtPointWithAttributes({x: x + (d - ts.width)/2, y: y + (d - ts.height)/2}, attrs);
