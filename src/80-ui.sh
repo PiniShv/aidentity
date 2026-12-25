@@ -23,7 +23,6 @@ UI_STOPPED=0    # 1 after Ctrl-Z took the terminal back: it is entered again on 
 UI_SIG=""       # 143 or 129 once TERM or HUP arrived: the loop then ends
 UI_DIRTY=1
 UI_STTY=""      # the terminal settings to put back
-UI_TTY=""       # the terminal the menu runs on, by name (see ui_stty)
 UI_ROWS=24
 UI_COLS=80
 UI_HDR=2        # header lines, rule included
@@ -105,11 +104,13 @@ ui_leave() {
   return 0
 }
 
-# stty on the menu's terminal, by its name, not on standard input. A trap runs
-# with the input of whatever it cut into, and the rows are read in `while read
-# … done <<EOF` loops, where that input is a here-document: stty failed there,
-# and Ctrl-C while the rows were read left the terminal with echo off.
-ui_stty() { stty "$@" 2>/dev/null <"${UI_TTY:-/dev/tty}"; }
+# stty on the menu's terminal, through descriptor 9, which cmd_ui opens on it.
+# Not on standard input: a trap runs with the input of whatever it cut into, and
+# the rows are read in `while read … done <<EOF` loops, where that input is a
+# here-document. stty failed there, and Ctrl-C while the rows were read left the
+# terminal with echo off. And not by the terminal's name: once its window is
+# closed, opening it by name never returns, and the menu stayed behind for good.
+ui_stty() { stty "$@" 2>/dev/null <&9; }
 
 # The terminal's settings as the menu found them.
 ui_stty_back() {

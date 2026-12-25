@@ -517,7 +517,7 @@ Each row is one launcher, the same ones `aidentity list` shows, with the same st
 | `?` | Show these keys. |
 | `q`, Esc | Quit. Ctrl-D also quits. |
 
-- **The keys run the normal commands.** The menu has no rules of its own, so every check is the one the command has. For example, a running profile cannot be renamed or removed. Questions and messages look as they do on the command line. Except for Enter and `s`, the menu steps aside while the command runs, asks you to press a key, and then draws itself again. When a command fails, its message shows in red, not green.
+- **The keys run the normal commands.** The menu has no rules of its own, so every check is the one the command has. For example, a running profile cannot be renamed or removed. Questions and messages look as they do on the command line. Except for Enter and `s`, the menu steps aside while the command runs, asks you to press a key, and then draws itself again. When a command fails, its message shows in red, not green. A message of more than one line gets the normal screen.
 - **A Main launcher** (your original account) can be removed with `d` then `k`. `p` only tells you that `aidentity` never deletes the app's own data.
 - **It needs a terminal.** Both input and output must be a terminal, and it must be able to move the cursor. If not, `aidentity ui` changes nothing and exits with an error. In a script, use [`list --json`](#for-scripts-list---json). It takes no options other than `--window` and `--help`. [`--window`](#aidentity-ui---window) needs no terminal.
 - **`aidentity` on its own still shows the help.** It does not open the menu.
