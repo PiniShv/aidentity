@@ -1,13 +1,14 @@
 # -------------------------------------------------------------- commands --
 
 cmd_apps() {
-  local app n=0
+  local app bid n=0
   info "${C_BOLD}Apps on this Mac that aidentity can give extra accounts:${C_RESET}"
   info ""
   while IFS= read -r app; do
     [ -n "$app" ] || continue
     n=$((n+1))
-    printf '  %-28s %s\n' "$(bundle_name "$app")" "$(dim "$(bundle_id "$app")")"
+    shown bid "$(bundle_id "$app")"
+    printf '  %-28s %s\n' "$(bundle_name "$app")" "$(dim "$bid")"
   done <<EOF
 $(list_compatible_apps)
 EOF
@@ -30,6 +31,15 @@ profile_has_data() {
     [ -e "$1/$f" ] && return 0
   done
   return 1
+}
+
+# Whether a folder in the data root is a profile's, asked before one is moved to
+# the Trash. aidentity's own folder holds nothing else. A folder that a person
+# chose (AIDENTITY_DATA_ROOT) can hold anything, another app's data too, so
+# there only the restore record tells. A profile from before 1.2.0 that never
+# got one stays there.
+is_profile_dir() { # folder
+  [ -z "${AIDENTITY_DATA_ROOT:-}" ] || [ -f "$1/.aidentity-profile.plist" ]
 }
 
 # What a launcher is doing, in the words list prints: running, in use,

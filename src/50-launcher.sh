@@ -406,9 +406,10 @@ build_launcher() {
       || warn "Could not write the restore record in $data_dir. The launcher works; 'aidentity restore' will not know this profile."
   fi
 
-  # Nudge Launch Services so the icon and name appear immediately.
+  # Nudge Launch Services so the icon and name appear immediately. The launcher
+  # works without it.
   local lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-  [ -x "$lsreg" ] && "$lsreg" -f "$dst" >/dev/null 2>&1
+  [ ! -x "$lsreg" ] || ( within 2 "$lsreg" -f "$dst" ) >/dev/null
   touch "$dst"
   return 0
 }

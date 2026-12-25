@@ -26,6 +26,31 @@ launcher_for() {
   printf '%s' "$app"
 }
 
+# Run a command, but for about that many seconds at most: then it is stopped,
+# and the status is 1. Spotlight and Launch Services can leave a caller waiting
+# for minutes while macOS is busy, and a command that asked one stood still with
+# no word of why. Call it in a subshell: the trap is for that one, so that
+# Ctrl-C stops the command too.
+within() { # seconds, command...
+  local end=$((SECONDS + $1 + 1))
+  shift
+  "$@" 2>/dev/null &
+  trap 'kill "$!" 2>/dev/null; exit 130' INT TERM HUP
+  while kill -0 "$!" 2>/dev/null; do
+    [ "$SECONDS" -lt "$end" ] || { kill "$!" 2>/dev/null; return 1; }
+    sleep 0.05
+  done
+}
+
+# What Spotlight finds for a query, or 1, after saying so, when it does not
+# answer.
+spotlight() { # query -> paths
+  command -v mdfind >/dev/null 2>&1 || return 0
+  within 5 mdfind "$1" && return 0
+  warn "Spotlight did not answer within 5 seconds, so only the launcher folder and the app folders were searched."
+  return 1
+}
+
 # Every aidentity launcher that can be found, one path per line: the launcher
 # directory and folders inside it, the app search path, and whatever Spotlight
 # knows. `prune` moves data that no launcher claims to the Trash, so a launcher
@@ -38,17 +63,20 @@ launcher_for() {
 # staging folders, and the Trash, hold launchers on their way out: they claim
 # nothing, or a launcher deleted in Finder would keep its data from prune.
 #
-# Returns non-zero, after printing what it did find, when part of the launcher
-# directory could not be searched (a folder in it that cannot be read): a
-# launcher there would go unseen. rm --purge and prune then keep the data. The
-# app folders and Spotlight are extra places, searched as far as they can be.
+# After printing what it did find, returns 1 when part of the launcher
+# directory could not be searched (a folder in it that cannot be read) or a
+# step of the search failed, or else 2 when Spotlight did not answer: a
+# launcher there would go unseen. rm --purge and prune keep the data for both.
+# The rest go on after a 2, as on a Mac with Spotlight turned off. The app
+# folders are searched as far as they can be.
 all_launchers() {
-  local dir app rc=0 filed=""
+  local dir app rc=0 filed="" elsewhere all
   if [ -d "$APPS_DIR" ]; then
     filed=$(find -H "$APPS_DIR" -maxdepth 3 -type d -name '.aidentity-*' -prune \
       -o -type d -name '*.app' -print -prune 2>/dev/null) || rc=1
   fi
-  {
+  elsewhere=$(spotlight "kMDItemCFBundleIdentifier == 'com.aidentity.*'") || [ "$rc" -eq 1 ] || rc=2
+  all=$({
     for app in "$APPS_DIR"/*.app; do [ -d "$app" ] && printf '%s\n' "$app"; done
     [ -z "$filed" ] || printf '%s\n' "$filed"
     while IFS= read -r dir; do
@@ -57,27 +85,29 @@ all_launchers() {
     done <<EOF
 $(app_search_dirs)
 EOF
-    if command -v mdfind >/dev/null 2>&1; then
-      mdfind "kMDItemCFBundleIdentifier == 'com.aidentity.*'" 2>/dev/null
-    fi
-  } | awk 'NF && !seen[$0]++' | while IFS= read -r dir; do
-    case "$dir" in */.aidentity-*|*/.Trash/*|*/.Trashes/*) continue ;; esac
-    is_our_launcher "$dir" && printf '%s\n' "$dir"
-  done
+    [ -z "$elsewhere" ] || printf '%s\n' "$elsewhere"
+  } | awk 'NF && !seen[$0]++') || rc=1
+  # Each app is asked about on its own. A grep over all of them saved little time,
+  # and what it did not show, for whatever reason, was a launcher unseen.
+  printf '%s\n' "$all" | while IFS= read -r dir; do
+    case "$dir" in ''|*/.aidentity-*|*/.Trash/*|*/.Trashes/*) continue ;; esac
+    ! is_our_launcher "$dir" || printf '%s\n' "$dir"
+  done || rc=1
   return "$rc"
 }
 
 # The identity of every data directory a launcher points at, space-separated.
-# Fails, after printing what it found, when all_launchers could not search
-# everywhere: a launcher it missed leaves its data directory looking unclaimed.
-claimed_dir_ids() {
+# Fails as all_launchers does, after printing what it found, when that could
+# not search everywhere: a launcher it missed leaves its data directory
+# looking unclaimed.
+claimed_dir_ids() { # [launcher list]
   local app d id ids=" " list rc=0
-  list=$(all_launchers) || rc=1
+  if [ $# -gt 0 ]; then list=$1; else list=$(all_launchers) || rc=$?; fi
   while IFS= read -r app; do
     [ -n "$app" ] || continue
     d=$(plist_get "$app" "AIdentityDataDir")
     [ -n "$d" ] || continue
-    id=$(dir_id "$d") && ids="$ids$id "
+    id=$(dir_id "$d") && ids="$ids$id " || [ ! -d "$d" ] || rc=1
   done <<EOF
 $list
 EOF
@@ -299,20 +329,21 @@ cmd_set() {
 }
 
 # Profile directories in the data root that no launcher points at, one per
-# line. Compared by directory identity, not by spelling: a string match made a
-# live profile look orphaned whenever its launcher recorded the root
-# differently — a symlinked root, a trailing slash, /tmp against /private/tmp.
+# line. A folder that is not a profile is not listed. Compared by directory
+# identity, not by spelling: a string match made a live profile look orphaned
+# whenever its launcher recorded the root differently — a symlinked root, a
+# trailing slash, /tmp against /private/tmp.
 # Fails, after printing every directory, when the launcher search was
 # incomplete (see claimed_dir_ids): one of them may still have a launcher.
 orphan_dirs() {
   local claimed d id rc=0
   [ -d "$DATA_ROOT" ] || return 0
-  claimed=$(claimed_dir_ids) || rc=1
+  claimed=$(claimed_dir_ids "$@") || rc=$?
   for d in "$DATA_ROOT"/*; do
     [ -d "$d" ] || continue
     id=$(dir_id "$d") || continue
     case "$claimed" in *" $id "*) continue ;; esac
-    printf '%s\n' "$d"
+    is_profile_dir "$d" && printf '%s\n' "$d"
   done
   return "$rc"
 }
@@ -355,7 +386,7 @@ restore_one() {
     # inside the app folders. A Spotlight hit on a mounted installer or an
     # unpacked download would otherwise be handed this signed-in profile.
     found=$(refind_app "$src" || true)
-    if [ -z "$found" ] && [ -n "$bid" ] && command -v mdfind >/dev/null 2>&1; then
+    if [ -z "$found" ] && [ -n "$bid" ]; then
       # sdir, not dir: dir is the profile folder this function restores.
       local hit sdir
       while IFS= read -r hit; do
@@ -367,7 +398,7 @@ $(app_search_dirs)
 EOF
         [ -n "$found" ] && break
       done <<EOF
-$(mdfind "kMDItemCFBundleIdentifier == '$bid'" 2>/dev/null)
+$(spotlight "kMDItemCFBundleIdentifier == '$bid'")
 EOF
     fi
     if [ -z "$found" ]; then
@@ -408,7 +439,7 @@ cmd_restore() {
   [ -n "$want" ] && [ "$all" -eq 1 ] && die "Give a name or --all, not both."
 
   local dirs=() labels=() d label list searched=1
-  list=$(orphan_dirs) || searched=0
+  list=$(orphan_dirs) || [ $? -eq 2 ] || searched=0
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     label=$(restore_label "$d") || continue
@@ -468,8 +499,8 @@ cmd_prune() {
 
   [ -d "$DATA_ROOT" ] || { info "No profile data directory yet — nothing to prune."; return 0; }
 
-  local orphans=() d n=0 label list searched=1
-  list=$(orphan_dirs) || searched=0
+  local orphans=() d n=0 label list rc=0
+  list=$(orphan_dirs) || rc=$?
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     orphans+=("$d"); n=$((n+1))
@@ -478,12 +509,14 @@ $list
 EOF
 
   if [ "$n" -eq 0 ]; then
-    ok "No orphaned profile data — every directory belongs to a launcher."
+    ok "No orphaned profile data — every profile has a launcher."
     return 0
   fi
   # A launcher in a folder that could not be read would not be seen, and its
   # data would be listed here. Nobody is asked about a list that may be wrong.
-  [ "$searched" -eq 1 ] || die "A folder in $APPS_DIR could not be read, so a profile folder may still have a launcher in it. Nothing was moved.
+  [ "$rc" -ne 2 ] || die "A profile folder may still have a launcher in another place. Nothing was moved.
+    Run this again when Spotlight answers. Restarting your Mac can help."
+  [ "$rc" -eq 0 ] || die "A folder in $APPS_DIR could not be read, so a profile folder may still have a launcher in it. Nothing was moved.
     Check the permissions of the folders in $APPS_DIR, then run this again."
 
   info "${C_BOLD}Profile data with no launcher pointing at it:${C_RESET}"
@@ -525,7 +558,7 @@ EOF
     # the question, and a launcher may have been made for this folder since —
     # the list itself says to restore an account first.
     if ! users=$(launchers_sharing "$d"); then
-      warn "Skipping $(basename "$d") — could not search all of $APPS_DIR for a launcher that uses it."
+      warn "Skipping $(basename "$d") — could not search everywhere for a launcher that uses it. Run this again."
       failed=$((failed+1))
       continue
     fi

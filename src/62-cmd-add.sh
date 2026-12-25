@@ -61,6 +61,13 @@ resolve_target_app() {
     warn "Could not find an app called '$app_arg'. Run 'aidentity apps' to see what is available."
     return 1; }
 
+  # The launchers are listed one to a line. A line break in the name hid its
+  # launcher there, and prune then moved the data that launcher uses.
+  case "$src_app" in *$'\n'*)
+    warn "That app has a line break in its path. Rename it first."
+    return 1 ;;
+  esac
+
   if is_our_launcher "$src_app"; then
     warn "'$app_arg' is an aidentity launcher, not an app. Pick the real app."
     return 1
@@ -129,11 +136,10 @@ create_profile() {
     # folder shares the data just the same. If they cannot all be looked at,
     # no profile is made, rather than one that might share.
     local others
-    if ! others=$(launchers_sharing "$data_dir" "$dst"); then
+    others=$(launchers_sharing "$data_dir" "$dst") || [ $? -eq 2 ] || {
       warn "Could not look through every launcher, so '$label' was not made: it might
     share its profile directory with one. Check that $APPS_DIR can be read."
-      return 1
-    fi
+      return 1; }
     if [ -n "$others" ]; then
       warn "'$label' would share its profile directory with '$others':
       $data_dir

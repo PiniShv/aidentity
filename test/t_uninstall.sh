@@ -66,7 +66,7 @@ assert_not_contains "nor that the data moved" "$RUN_OUT" "Moved the data"
 rm -rf "$DATA/fake-bye"
 
 un_prepare
-mkdir -p "$DATA/stray-profile"
+make_orphan "$DATA/stray-profile"
 un_tty 'delete\n'
 assert_rc "typing delete removes everything" 0 "$RUN_RC" "$RUN_OUT"
 assert_no_file "the command" "$UN_BIN/aidentity"
@@ -345,7 +345,7 @@ trash_reset
 ai add "$ELECTRON_APP" --profile Late
 printf 'session\n' > "$DATA/fake-late/Cookies"
 ai rm "Fake Late" -y
-mkdir -p "$DATA/fake-stray-late"
+make_orphan "$DATA/fake-stray-late"
 un_tty_late 'ai restore "Fake Late"' 'delete\n'
 assert_dir "restore made the launcher while the question waited" "$APPS/Fake Late.app"
 assert_contains "the folder it uses is kept" "$RUN_OUT" "Kept fake-late — a launcher uses it now."
@@ -422,7 +422,7 @@ chmod 000 "$APPS/Private"
 un_tty 'delete\n'
 chmod 755 "$APPS/Private"
 assert_rc_nonzero "a launcher search that fails stops the uninstall" "$RUN_RC" "$RUN_OUT"
-assert_contains "it says why" "$RUN_OUT" "Could not search all of $APPS — part of it cannot be read."
+assert_contains "it says why" "$RUN_OUT" "Could not search everywhere for launchers."
 assert_not_contains "and asks nothing" "$RUN_OUT" "to remove them, or anything else"
 assert_file "the data of the launcher it could not see stays" "$DATA/fake-hidden/Cookies"
 assert_no_dir "and none of it went to the Trash" "$UN_TRASH/fake-hidden"
@@ -433,15 +433,42 @@ rm -rf "$APPS/Private" "$APPS/Fake Bye.app" "$DATA/fake-hidden" "$DATA/fake-bye"
 mkdir -p "$DATA"
 trash_reset
 
+# AIDENTITY_DATA_ROOT can be any folder: what is not a profile stays in it.
+un_prepare
+make_orphan "$DATA/fake-stray"
+mkdir -p "$DATA/Holiday photos" "$DATA/Fake/Default"
+printf 'x\n' > "$DATA/Holiday photos/one.jpg"
+un_tty 'delete\n'
+assert_dir "a profile that no launcher uses goes to the Trash" "$UN_TRASH/fake-stray"
+assert_file "a folder that is not a profile stays" "$DATA/Holiday photos/one.jpg"
+assert_not_contains "and is not listed" "$RUN_OUT" "Holiday"
+assert_dir "an app's own data stays too" "$DATA/Fake/Default"
+assert_contains "the end names the folder that is still there" "$RUN_OUT" "Done, but this folder is still there, with whatever else is in it: $DATA"
+rm -rf "$DATA/Holiday photos" "$DATA/Fake"
+trash_reset
+
+# A Spotlight that does not answer may know of a launcher that is kept
+# somewhere else.
+un_prepare
+BASH_ENV="$SPOT_BUSY" un_tty 'delete\n'
+assert_rc_nonzero "a Spotlight that does not answer stops the uninstall" "$RUN_RC" "$RUN_OUT"
+assert_contains "it says so" "$RUN_OUT" "Spotlight did not answer within 5 seconds"
+assert_not_contains "and asks nothing" "$RUN_OUT" "to remove them, or anything else"
+assert_dir "the launcher stays" "$APPS/Fake Bye.app"
+assert_file "and so does its data" "$DATA/fake-bye/Cookies"
+rm -rf "$APPS/Fake Bye.app" "$DATA/fake-bye"
+mkdir -p "$DATA"
+trash_reset
+
 # The same folder made unreadable while the question waits: the launchers
 # are removed as asked, and all the data is kept, listed or not.
 un_prepare
-mkdir -p "$APPS/Private" "$DATA/fake-stray-unsure"
+mkdir -p "$APPS/Private"; make_orphan "$DATA/fake-stray-unsure"
 un_tty_late 'chmod 000 "$APPS/Private"' 'delete\n'
 chmod 755 "$APPS/Private"
 assert_no_dir "the launcher is removed as asked" "$APPS/Fake Bye.app"
 assert_contains "the data is kept, and it says why" "$RUN_OUT" \
-  "Kept all profile data — could not search all of $APPS for a launcher that uses it."
+  "Kept all profile data — could not search everywhere for a launcher that uses it."
 assert_file "the launcher's data is where it was" "$DATA/fake-bye/Cookies"
 assert_dir "and so is data no launcher pointed at" "$DATA/fake-stray-unsure"
 assert_no_dir "none of it went to the Trash" "$UN_TRASH/fake-bye"

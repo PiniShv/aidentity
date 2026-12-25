@@ -100,9 +100,10 @@ cmd_rm() {
     # is kept: one that was missed would be signed out.
     local others
     if ! others=$(launchers_sharing "$data"); then
-      warn "Profile data kept — could not search all of $APPS_DIR for another launcher that uses it."
+      warn "Profile data kept — could not search everywhere for another launcher that uses it."
       dim "  The launcher is gone; its data is still at: $data"
-      dim "  To use this account again:  $again"
+      dim "  To use this account again:     $again"
+      dim "  To move the data to the Trash: aidentity prune"
       return 1
     fi
     if [ -n "$others" ]; then
@@ -144,18 +145,19 @@ cmd_rm() {
 # directory, by path anywhere else. They are found the way prune finds them
 # (all_launchers), in folders and app folders too: looking only at the top of
 # the launcher directory missed a launcher filed into a folder, and rm --purge
-# moved the data it was signed in with. Returns non-zero when that search
-# fails, so a caller about to move the data keeps it. A view that asks about
-# many launchers passes the list from one all_launchers as $3. A folder that
-# does not exist yet is matched by its path as recorded: add asks before it
-# makes one, and a launcher can still record a folder that was removed.
+# moved the data it was signed in with. Fails as that search does (1 or 2, see
+# all_launchers), so a caller about to move the data keeps it. A view that asks
+# about many launchers passes the list from one all_launchers as $3. A folder
+# that does not exist yet is matched by its path as recorded: add asks before
+# it makes one, and a launcher can still record a folder that was removed.
 # The launcher left out is matched by -ef, so a symlink to it is left out
 # too. That is safe for add only because build_launcher never builds through
 # a symlink: the launcher behind it would stay, on the same folder.
 launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
-  local id="" app d list names="" seen=" " app_id
+  local id="" app d list names="" seen=" " app_id rc=0
   id=$(dir_id "$1") || id=""
-  if [ $# -ge 3 ]; then list=$3; else list=$(all_launchers) || return 1; fi
+  if [ $# -ge 3 ]; then list=$3; else list=$(all_launchers) || rc=$?; fi
+  [ "$rc" -ne 1 ] || return 1
   while IFS= read -r app; do
     [ -n "$app" ] || continue
     [ -n "${2:-}" ] && [ "$app" -ef "$2" ] && continue
@@ -173,6 +175,7 @@ launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
 $list
 EOF
   printf '%s' "$names"
+  return "$rc"
 }
 
 # Find a moved app again by its name, accepting only a real Chromium or
@@ -319,14 +322,17 @@ cmd_doctor() {
   done
   printf '  profiles            %s\n' "${#launchers[@]}"
 
+  # Every launcher, looked for once: for the shared-folder check of each row,
+  # and for the folders without a launcher. A report uses what it found, even
+  # when part of the search failed.
+  local found searched=0
+  found=$(all_launchers) || searched=$?
+
   # One row per launcher. `--fix` repairs first, then the rows show what is left.
   if [ "${#launchers[@]}" -gt 0 ]; then
     info ""
     info "${C_BOLD}Profiles${C_RESET}"
-    local findings kind msg failed=0 found nl=$'\n'
-    # Every launcher, looked for once, for the shared-folder check of each
-    # row. A report uses what it found, even when part of the search failed.
-    found=$(all_launchers) || true
+    local findings kind msg failed=0 nl=$'\n'
     for app in "${launchers[@]}"; do
       findings=$(launcher_findings "$app" "$found")
       # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
@@ -355,8 +361,10 @@ EOF
 
   # A launcher in a folder that cannot be read is not seen, so its profile
   # folder would be counted here as having none.
-  local orphans
-  if ! orphans=$(orphan_dirs); then
+  # Spotlight's silence was reported when it was asked.
+  local orphans; orphans=$(orphan_dirs "$found")
+  [ "$searched" -ne 2 ] || problems=$((problems+1))
+  if [ "$searched" -eq 1 ]; then
     info ""
     printf '  %s!%s A folder in %s could not be read, so profile folders without a launcher are not counted — check the permissions of the folders in it\n' \
       "$C_YELLOW" "$C_RESET" "$APPS_DIR"

@@ -114,8 +114,9 @@ list_compatible_apps() {
     [ -d "$dir" ] || continue
     for app in "$dir"/*.app; do
       [ -d "$app" ] || continue
-      is_our_launcher "$app" && continue
-      is_chromium_app "$app" && printf '%s\n' "$app"
+      case "$app" in *$'\n'*) continue ;; esac   # see resolve_target_app
+      # In this order: the first reads names only, the second starts a program.
+      is_chromium_app "$app" && ! is_our_launcher "$app" && printf '%s\n' "$app"
     done
   done <<EOF
 $(app_search_dirs)

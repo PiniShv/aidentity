@@ -290,7 +290,7 @@ One thing does change. While a profile is running, clicking the app itself switc
 - **Copy, patch or re-sign your app.** The app keeps its original signature, so its keychain access and its own updater keep working.
 - **Touch a launcher it did not build.** Every launcher carries the `AIdentityProfile` marker. `open`, `rm`, `rename`, `set` and `rebuild` refuse an app without it. `add` and `restore` refuse to overwrite one.
 - **Delete profile data.** `--purge`, `prune` and the uninstaller move a data folder to the Trash, where you can still get it back. Emptying the Trash is what deletes it. If the folder cannot be moved there, it stays where it was.
-- **Touch profile data outside its profiles folder.** `--purge`, `prune` and the uninstaller move a data folder only if it is inside `~/Library/Application Support/aidentity/profiles`, or the folder set by `AIDENTITY_DATA_ROOT`.
+- **Touch profile data outside its profiles folder.** `--purge`, `prune` and the uninstaller move a data folder only if it is inside `~/Library/Application Support/aidentity/profiles`, or the folder set by `AIDENTITY_DATA_ROOT`. In a folder that you set, `prune` and the uninstaller take only folders that hold aidentity's restore record. Anything else there stays.
 - **Move or rename a profile's data while the profile is running.** If it cannot tell, it treats the profile as running and stops.
 - **Use the network, except when you run `aidentity update`.** No telemetry, no analytics, no automatic update check, no crash reports. `aidentity update` (and `update --check`) is the only code in the script that connects anywhere, and only to GitHub. Apart from it, only the installer downloads anything, and only when you run it. [What `update` does](#aidentity-update).
 - **Use `sudo` or run in the background.** It adds no login item, no launch agent and no daemon. These are ways macOS starts a program by itself, at login or in the background. When the installer, the uninstaller or `aidentity update` needs admin rights, it prints a `sudo` line for you to run.
@@ -305,7 +305,7 @@ One thing does change. While a profile is running, clicking the app itself switc
 | Guard | What it does |
 |---|---|
 | Safe rebuilds | A new launcher is built beside the old one, then swapped in. If that fails or you press Ctrl+C, the old one comes back. A failed `rename` moves the data back. |
-| Owner-only files | New data folders, restore records, seeded config files and launchers with settings can be read only by you. `doctor` reports folders that other users can read. |
+| Owner-only files | New data folders, restore records, seeded config files and launchers with settings can be read only by you. `doctor` reports folders that other users can read. This does not hold on a disk where macOS ignores who owns a file, as it does on most external disks. |
 | Allowlist for settings | `--arg` and `--env` accept only a short list of switches and variables, each with a strict value shape. The check runs again on every build. |
 | Clean start | Before it opens the app, the launcher drops `DYLD_*`, `LD_*`, `ELECTRON_*`, `NODE_*`, `VSCODE_*`, `CHROME_*`, `CHROMIUM_*` and `SSLKEYLOGFILE`. |
 | Safe names | Profile names allow only ASCII letters, digits, spaces, hyphens and underscores. Every value in the launcher is quoted. The `Info.plist` must pass `plutil -lint`. |
@@ -712,9 +712,11 @@ Each folder goes to the Trash, and `prune` prints where each one went. If a fold
 
 To undo, move a folder back into the profiles folder. If the list marked it `can be restored`, run `aidentity restore`. If it did not, run `aidentity add` with the same app and profile name: it uses the folder. [More on the Trash](#data-in-the-trash).
 
+If you set `AIDENTITY_DATA_ROOT`, only folders with a restore record are listed. Anything else in that folder stays where it is.
+
 Before it calls a folder an orphan, `prune` looks for launchers in your launcher folder, in the app folders and through Spotlight. If you keep a launcher somewhere else, its data shows up in the list. Read the list before you type `yes`.
 
-If `prune` cannot read a folder inside your launcher folder, a launcher in that folder would not be seen. So if it finds data with no launcher, it stops before the list: it asks nothing, moves nothing and exits with 1. Fix the permissions of that folder, then run `prune` again.
+If `prune` cannot read a folder inside your launcher folder, or if Spotlight does not answer within 5 seconds, a launcher could be missed. So if it finds data with no launcher, it stops before the list: it asks nothing, moves nothing and exits with 1. Fix the permissions of that folder, or wait until Spotlight answers, then run `prune` again. `rm --purge` and the uninstaller keep the data in both cases too. Every other command goes on without Spotlight, and says so.
 
 ### `aidentity restore`
 
@@ -897,6 +899,7 @@ At the top it shows your macOS version, the `aidentity` version and the bash ver
 - a data folder that is missing, outside the profiles folder, shared with another launcher, or readable by other users
 - data folders with no launcher
 - a folder inside the launcher folder that it could not read. A launcher in that folder would not be seen, so then it does not count the data folders with no launcher.
+- a Spotlight that does not answer
 
 The last line counts the problems, and says how many `--fix` can repair.
 
@@ -1020,7 +1023,7 @@ An environment variable is a named setting you put in front of a command. You do
 |---|---|---|
 | `AIDENTITY_APP_DIRS` | `aidentity`, uninstaller | `/Applications:$HOME/Applications`. Colon-separated folders searched for compatible apps. The uninstaller looks here for launchers. |
 | `AIDENTITY_APPS_DIR` | `aidentity`, uninstaller | `~/Applications`. Where launchers are written, and where the uninstaller looks for them. |
-| `AIDENTITY_DATA_ROOT` | `aidentity`, uninstaller | `~/Library/Application Support/aidentity/profiles`. Where profile data lives. |
+| `AIDENTITY_DATA_ROOT` | `aidentity`, uninstaller | `~/Library/Application Support/aidentity/profiles`. Where profile data lives. On an external disk, other users of this Mac can read it: macOS ignores who owns a file on most of them. To change that, select the disk in Finder, choose **File > Get Info** and turn off **Ignore ownership on this volume**. |
 | `NO_COLOR` | `aidentity`, installer, uninstaller | Any non-empty value turns colour off. |
 | `AIDENTITY_INSTALL_DIR` | installer, uninstaller | Install into this folder instead of `/usr/local/bin` or `~/.local/bin`. The uninstaller looks here for the command. |
 | `AIDENTITY_REF` | installer | The branch, tag or commit to install. Default: the release tag named in the script. |
@@ -1183,7 +1186,7 @@ bash uninstall.sh
 What it does:
 
 1. **Removes the command, without asking.** It looks in the usual install folders and wherever your `PATH` finds it. It leaves a Homebrew install and a repository checkout alone, and tells you so. If it cannot delete the file, it prints a `sudo rm -f` line for you to run. It never runs `sudo` itself.
-2. **Lists everything else, with sizes.** That means every launcher that carries the marker, and every data folder, including data that no launcher points at any more.
+2. **Lists everything else, with sizes.** That means every launcher that carries the marker, and every profile's data folder, including data that no launcher points at any more.
 3. **Stops if any listed profile is running.** The command is already gone by then, so quit that app yourself, for example with **Cmd + Q** in its window. Then run the script again.
 4. **Removes only after you type `delete`.** It deletes the launchers and moves the profile data to the Trash. Any other answer keeps your launchers and data. They keep working without the command.
 

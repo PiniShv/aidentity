@@ -24,8 +24,8 @@ complete_candidates() {
         i=$((i + 1))
       done ;;
     restorable)  # the names restore takes: profiles whose launcher is gone
-      # restore NAME refuses when the launcher search was incomplete, so offer none
-      list=$(orphan_dirs) || return 0
+      # restore NAME refuses when a launcher folder cannot be read, so offer none
+      list=$(orphan_dirs) || [ $? -eq 2 ] || return 0
       while IFS= read -r dir; do
         [ -n "$dir" ] || continue
         label=$(restore_label "$dir") || continue

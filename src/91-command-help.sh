@@ -120,7 +120,8 @@ first, then moves them to the Trash. To keep an account instead, rebuild its
 launcher with 'aidentity restore': this works for the folders the list marks
 "can be restored". For one without that mark, add the profile again with the
 same app and profile name, and add uses the folder. A folder moved back from
-the Trash comes back in the same way.
+the Trash comes back in the same way. With AIDENTITY_DATA_ROOT, only folders
+with a restore record are listed.
 
 OPTIONS
   -y, --yes            Skip the confirmation prompt

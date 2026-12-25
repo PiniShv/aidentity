@@ -254,12 +254,14 @@ assert_rc "remove with keep runs" 0 "$RUN_RC" "$RUN_OUT"
 assert_eq "and shows rm --yes" "aidentity rm 'Fake Beta' --yes" "$(shown)"
 assert_no_dir "the launcher is gone" "$APPS/Fake Beta.app"
 assert_dir "the data is kept" "$DATA/fake-beta"
-state
+# Neither the list nor a restore needs an answer from Spotlight.
+BASH_ENV="$SPOT_BUSY" state
 assert_eq "the profile left the list" "Fake Alpha" "$(wj 'd.profiles.map(function (p) { return p.name; }).join()')"
 assert_eq "and is offered for restore" "true" "$(wj 'd.restorable.some(function (r) { return r.label === "Fake Beta"; })')"
 
-act restore "$DATA/fake-beta"
+BASH_ENV="$SPOT_BUSY" act restore "$DATA/fake-beta"
 assert_rc "restore runs" 0 "$RUN_RC" "$RUN_OUT"
+assert_contains "with a word about the search" "$RUN_OUT" "Spotlight did not answer"
 assert_eq "and shows aidentity restore" "aidentity restore 'Fake Beta'" "$(shown)"
 assert_dir "the launcher is back" "$APPS/Fake Beta.app"
 assert_eq "with its own data folder" "$DATA/fake-beta" "$(plist_key "$APPS/Fake Beta.app" AIdentityDataDir)"
