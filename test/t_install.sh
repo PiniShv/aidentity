@@ -74,6 +74,22 @@ if [ -f "$SB/inst f/aidentity" ] && [ ! -L "$SB/inst f/aidentity" ]; then _pass 
 else _fail "by a real file" "still a link or missing"; fi
 assert_eq "nothing was dropped into the link's target" "" "$(ls -A "$SB/elsewhere")"
 
+mkdir -p "$SB/inst n"; printf 'another program\n' > "$SB/inst n/aidentity"
+inst "$SB/inst n"
+assert_rc_nonzero "another program with this name is not replaced" "$RUN_RC" "$RUN_OUT"
+assert_contains "and it says why" "$RUN_OUT" "it is not aidentity"
+assert_eq "it is as it was" "another program" "$(cat "$SB/inst n/aidentity")"
+mkdir -p "$SB/inst h/bin" "$SB/inst h/Cellar/aidentity/1.0.0/bin"
+cp "$REPO_DIR/bin/aidentity" "$SB/inst h/Cellar/aidentity/1.0.0/bin/"
+ln -s ../Cellar/aidentity/1.0.0/bin/aidentity "$SB/inst h/bin/aidentity"
+inst "$SB/inst h/bin"
+assert_rc_nonzero "Homebrew's link is not replaced" "$RUN_RC" "$RUN_OUT"
+assert_contains "and it names the command that updates it" "$RUN_OUT" "brew upgrade aidentity"
+if [ -L "$SB/inst h/bin/aidentity" ]; then _pass "the link is still there"; else _fail "the link is still there" "it was replaced"; fi
+rm -rf "$SB/inst h/Cellar"
+inst "$SB/inst h/bin"
+assert_rc "a link that Homebrew left behind is replaced" 0 "$RUN_RC" "$RUN_OUT"
+
 # GNU coreutils first on PATH (common with Homebrew): its mv has no -h. The
 # installer must not depend on whichever mv comes first.
 printf '#!/bin/sh\ncase " $* " in *" -h"*|*" -fh "*) echo "mv: invalid option -- h" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n' \

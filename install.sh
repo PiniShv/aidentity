@@ -31,7 +31,7 @@
 #                           the REF= line below: the latest release once one is
 #                           tagged (`make release` sets it), main before that.
 #
-# Uninstall:  https://raw.githubusercontent.com/PiniShv/aidentity/main/uninstall.sh
+# Uninstall:  https://github.com/PiniShv/aidentity/releases/latest/download/uninstall.sh
 #
 # Copyright 2026 Pini Shvartsman
 #
@@ -352,7 +352,7 @@ choose_install_dir() {
     dir_is_writable "$INSTALL_DIR" || die "AIDENTITY_INSTALL_DIR is set to '$INSTALL_DIR', which is not writable.
     Either pick a writable directory, or install there yourself with:
 
-      curl -fsSL $INSTALL_URL | sudo AIDENTITY_INSTALL_DIR=$INSTALL_DIR bash"
+      curl -fsSL $INSTALL_URL | sudo AIDENTITY_INSTALL_DIR=$(printf '%q' "$INSTALL_DIR") bash"
     return 0
   fi
 
@@ -388,6 +388,17 @@ install_binary() {
   # file: mv moves INTO a directory instead of replacing it.
   if [ -d "$dest" ] && [ ! -L "$dest" ]; then
     die "$dest is a directory, not a file. Move it aside, then run this again.
+    Nothing was installed."
+  fi
+  # Only an older aidentity is replaced. Homebrew updates its own copy, and
+  # another program with this name is someone else's. A link that leads nowhere
+  # is neither.
+  case "$([ -e "$dest" ] && readlink "$dest" 2>/dev/null)" in
+    *Cellar/*) die "Homebrew installed $dest. Update it with: brew upgrade aidentity
+    Nothing was installed." ;;
+  esac
+  if [ -f "$dest" ] && [ -z "$(file_version "$dest")" ]; then
+    die "$dest is there already, and it is not aidentity. Move it aside, then run this again.
     Nothing was installed."
   fi
   if [ -e "$dest" ]; then
