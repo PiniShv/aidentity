@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A launcher that this version builds shows a message when its app is gone, with
+  the command that fixes it. Before, a click on it did nothing.
+
 ### Changed
 
+- This release changes the launchers, so run `aidentity doctor --fix` once
+  after the update. From now on, `doctor` lists a launcher only when it needs
+  a rebuild, and not after every update.
 - The letter on a light badge, such as yellow or white, is black. A white one
   could not be read.
 
@@ -22,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `aidentity update` works again for people who share an internet address with
   many others. It asked GitHub in a way that has a limit of requests per hour
   for each address.
+- `aidentity open` and Enter in the menu say when the app of a profile is
+  gone. They said "Opening" and nothing appeared.
 - When `AIDENTITY_DATA_ROOT` names a folder with other things in it, `prune`
   and the uninstaller leave those alone. They take only the folders that hold
   aidentity's restore record. Before, they moved every folder there that no
