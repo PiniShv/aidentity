@@ -202,7 +202,7 @@ cmd_completion() {
     bash) cat <<'EOF'
 # bash completion for aidentity
 #
-#   eval "$(aidentity completion bash)"     # in ~/.bashrc
+#   eval "$(aidentity completion bash)"     # in ~/.bash_profile
 #
 # On every Tab it asks 'aidentity __complete' what fits, already quoted for
 # bash. That command is not meant to be run by hand.
@@ -221,7 +221,7 @@ EOF
 #compdef aidentity
 # zsh completion for aidentity
 #
-#   eval "$(aidentity completion zsh)"      # in ~/.zshrc, after compinit
+#   eval "$(aidentity completion zsh)"      # in ~/.zshrc, after compinit if it is there
 #
 # Or save the output as a file named _aidentity in a folder on your fpath.
 # On every Tab it asks 'aidentity __complete' what fits. That command is not
@@ -238,6 +238,8 @@ _aidentity() {
 if [[ $funcstack[1] == _aidentity ]]; then
   _aidentity "$@"
 else
+  # A Mac as it comes never starts zsh's completion, which has compdef in it.
+  (( $+functions[compdef] )) || { autoload -Uz compinit && compinit -i }
   compdef _aidentity aidentity
 fi
 EOF

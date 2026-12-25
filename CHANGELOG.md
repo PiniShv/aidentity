@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `aidentity update` works again for people who share an internet address with
   many others. It asked GitHub in a way that has a limit of requests per hour
   for each address.
+- The set-up lines for tab completion work on a Mac with no other shell
+  set-up: bash reads `~/.bash_profile` there, and the zsh script starts zsh's
+  completion itself when nothing else did.
 
 ## [1.7.1] - 2026-12-21
 
