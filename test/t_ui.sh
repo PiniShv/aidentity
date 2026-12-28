@@ -238,6 +238,12 @@ ui_run_menu 24 200 '\nq'
 assert_rc "Enter then q exits 0" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "Enter opens the selected launcher" "$RUN_OUT" "stub open: $ALPHA"
 assert_contains "and its message is in the footer" "$(ui_frame)" "Opening Fake Alpha"
+# It sorts first, so it is the row that is selected.
+cp -R "$ALPHA" "$APPS/-a.app"
+ui_run_menu 24 200 '\nq'
+rm -rf "$APPS/-a.app"
+assert_contains "a name that reads as an option opens too" "$RUN_OUT" "stub open: $APPS/-a.app"
+assert_not_contains "and nothing else does" "$RUN_OUT" "stub open: $ALPHA"
 
 # An `open` that fails is put ahead of the stub on the PATH inside the run.
 UI_FAILOPEN="$SANDBOX/ui-failopen"

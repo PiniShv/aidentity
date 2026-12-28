@@ -17,7 +17,7 @@ COMMANDS='setup|init wizard|-||Guided walkthrough that sets up accounts (start h
 ui||-|--window --icon|Full-screen menu over your profiles, or a window with --window
 add||apps|--profile/-p= --badge/-b= --color/--colour/-c= --no-badge --seed --main --arg= --env= --own-extensions|Create a profile for an app
 list|ls|-|--json|Show every profile and what is running
-open||launchers||Open a profile
+open||launchers|--all/-a|Open a profile, or every one with --all
 quit||launchers||Quit one profile; other copies of the app keep running
 rename|mv|launchers||Rename a profile and keep it signed in
 set|modify edit|launchers|--badge/-b= --color/--colour/-c= --no-badge --arg= --env= --clear-args --clear-env --own-extensions --shared-extensions|Change how a profile looks or starts

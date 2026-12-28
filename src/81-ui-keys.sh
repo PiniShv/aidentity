@@ -149,7 +149,7 @@ ui_footer_run() { # line if it worked, line if it failed, command and its argume
 ui_do_open() {
   ui_have_row || return 0
   ui_footer_run "Opened ${UI_L_NAME[$UI_SEL]}." "Did not finish opening ${UI_L_NAME[$UI_SEL]}." \
-    cmd_open "${UI_L_NAME[$UI_SEL]}"
+    open_one "${UI_L_NAME[$UI_SEL]}"
 }
 
 # s: quit the selected profile's copy of the app; every other copy keeps

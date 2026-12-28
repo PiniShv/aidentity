@@ -187,12 +187,22 @@ EOF
     open) cat <<'EOF'
 USAGE
   aidentity open NAME
+  aidentity open --all
 
 NAME is the launcher name that 'aidentity list' shows. Put it in quotes when it
 has a space.
 
+--all also opens the launcher of your original account, if you made one. It
+leaves out a profile that was not opened yet, as its first sign-in can land in
+another window. Open that one on its own first. It also leaves out a profile
+whose app is gone. It names each one it leaves out, and then exits 1.
+
+OPTIONS
+  -a, --all            Open every profile
+
 EXAMPLES
   aidentity open "Claude Work"
+  aidentity open --all
 EOF
     ;;
     quit) cat <<'EOF'

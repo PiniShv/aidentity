@@ -3,8 +3,8 @@
 # together with this file; it takes them for a misspelling of REN_OUT and REN_RC.
 # shellcheck disable=SC2153
 #
-# Area "accounts": the name prompt, the setup walkthrough, --main, a failed build, status
-# and permissions, option values.
+# Area "accounts": the name prompt, the setup walkthrough, --main, open --all, a failed
+# build, status and permissions, option values.
 # Sourced by test/run_tests.sh after test/lib.sh. Run it alone with:
 #   bash test/run_tests.sh accounts
 
@@ -146,6 +146,76 @@ ai rm "Fake Original" --purge -y
 assert_rc "rm --purge on a main launcher removes only the launcher" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "and says --purge did nothing" "$RUN_OUT" "does nothing"
 assert_no_dir "the main launcher is gone" "$APPS/Fake Original.app"
+
+
+group "open --all"
+
+ai open --all
+assert_rc "with no launcher there is nothing to open" 0 "$RUN_RC" "$RUN_OUT"
+assert_contains "and it says so" "$RUN_OUT" "No profiles to open."
+
+# The stub open prints what it is given.
+open_stubbed() { PATH="$STUB_BIN:$PATH" ai open "$@"; }
+opened() { printf '%s\n' "$RUN_OUT" | sed -n "s|^stub open: $APPS/||p"; }
+ai add "$ELECTRON_APP" --main
+ai add "$ELECTRON_APP" --profile Work
+ai add "$FORK_APP" --profile Home
+printf 'session\n' > "$DATA/fake-work/Cookies"
+printf 'session\n' > "$DATA/forky-home/Cookies"
+make_decoy_app "$APPS/Decoy.app"
+ai ui --icon; assert_dir "the window's icon is there too, and is no profile" "$APPS/aidentity.app"
+for o in --all -a; do
+  open_stubbed "$o"
+  assert_rc "open $o exits 0 when everything opened" 0 "$RUN_RC" "$RUN_OUT"
+  assert_eq "it opens each launcher once, the original account's too, and no other app" \
+    "Fake Main.app
+Fake Work.app
+Forky Home.app" "$(opened)"
+done
+rm -rf "$APPS/Decoy.app" "$APPS/aidentity.app"
+
+# A first sign-in can land in another copy of the app, so a new profile waits.
+ai add "$ELECTRON_APP" --profile New
+open_stubbed --all
+assert_rc "a profile that was not opened yet makes it exit 1" 1 "$RUN_RC" "$RUN_OUT"
+assert_eq "it is left out, and the others still open" "Fake Main.app
+Fake Work.app
+Forky Home.app" "$(opened)"
+assert_contains "it is named" "$RUN_OUT" "'Fake New' was left out: it was not opened yet"
+assert_contains "with what to do" "$RUN_OUT" 'then run: aidentity open "Fake New"'
+make_pgrep_stubs
+PATH="$FAIL_PGREP:$PATH" open_stubbed --all
+assert_not_contains "it is left out too when nothing can tell what is running" "$(opened)" "Fake New.app"
+
+# Main, New and Work use this app, and come before Forky Home in the list.
+mv "$ELECTRON_APP" "$SB/away.app"
+open_stubbed --all
+mv "$SB/away.app" "$ELECTRON_APP"
+assert_rc "an app that is gone makes it exit 1" 1 "$RUN_RC" "$RUN_OUT"
+assert_eq "its profiles are left out, and the others still open" "Forky Home.app" "$(opened)"
+for l in "Fake Main" "Fake New" "Fake Work"; do
+  assert_contains "$l is named, and why" "$RUN_OUT" "'$l' cannot open: its app is not here any more"
+done
+
+open_stubbed "Fake Work" --all
+assert_rc_nonzero "open refuses a name together with --all" "$RUN_RC" "$RUN_OUT"
+assert_eq "and opens nothing" "" "$(opened)"
+open_stubbed "Fake Work" "Fake New"
+assert_contains "and a second name" "$RUN_OUT" "Unexpected argument: Fake New"
+open_stubbed --al
+assert_rc_nonzero "open refuses an option it does not have" "$RUN_RC" "$RUN_OUT"
+assert_contains "and names it" "$RUN_OUT" "Unknown option for open: --al"
+
+# Names and paths come from the disk here, so they are not printed as they are.
+ESC=$'\033'
+for p in Work New; do mv "$APPS/Fake $p.app" "$APPS/Fake ${ESC}[31m$p.app"; done
+/usr/libexec/PlistBuddy -c "Set :AIdentityTargetApp /gone/${ESC}[31m.app" "$APPS/Forky Home.app/Contents/Info.plist"
+open_stubbed --all
+assert_contains "a control character in a name is shown as ?" "$RUN_OUT" "Opening Fake ?[31mWork"
+assert_contains "also in the name of a profile that is left out" "$RUN_OUT" "'Fake ?[31mNew' was left out"
+assert_contains "and so is one in an app's path" "$RUN_OUT" "not here any more: /gone/?[31m.app"
+ai rm "Fake Main" -y
+for p in "Fake ${ESC}[31mWork" "Fake ${ESC}[31mNew" "Forky Home"; do ai rm "$p" --purge -y; done
 
 
 group "a failed build never loses a launcher"
