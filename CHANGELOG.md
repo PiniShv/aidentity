@@ -82,6 +82,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   completion itself when nothing else did.
 - `aidentity add` says so when the profile's folder still holds an app's data.
   It told you to sign in.
+- `rm --purge`, `prune` and the uninstaller work when GNU's `mv` comes first on
+  your `PATH`. Before, nothing could go to the Trash.
+- In a few rare cases, a launcher no longer loses the data that it still uses:
+  when `rm --purge` or the uninstaller removes a symlink to it, when `rename`
+  fails or gets Ctrl-C right after it moved the data, and on a Mac with a full
+  disk or too many processes. The messages that told you to check the
+  permissions of a folder now name the disk too.
 - The installer stops instead of replacing a Homebrew copy, or a file called
   `aidentity` that is something else.
 - The guide takes the uninstaller from the latest release, not from `main`.

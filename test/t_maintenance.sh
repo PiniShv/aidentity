@@ -170,8 +170,9 @@ ai_in yes prune
 chmod 755 "$APPS/Private"
 assert_rc_nonzero "a search that fails makes prune exit non-zero" "$RUN_RC" "$RUN_OUT"
 assert_contains "it says why" "$RUN_OUT" \
-  "could not be read, so a profile folder may still have a launcher in it. Nothing was moved."
-assert_contains "and what to check" "$RUN_OUT" "Check the permissions of the folders in $APPS, then run this again."
+  "Could not look through every launcher, so a profile folder may still have one. Nothing was moved."
+assert_contains "and what to check" "$RUN_OUT" \
+  "Check that every folder in $APPS can be read and that the disk is not full, then try again."
 assert_not_contains "and asks nothing" "$RUN_OUT" "Type yes to confirm"
 assert_dir "and keeps the folder" "$DATA/fake-unsure"
 # The same folder made unreadable while the question waits.
@@ -295,6 +296,67 @@ printf '#!/bin/sh\nexit 1\n' > "$AWK_STUB/awk"; chmod +x "$AWK_STUB/awk"
 PATH="$AWK_STUB:$PATH" ai prune -y
 assert_rc_nonzero "prune stops when a step of the search fails" "$RUN_RC" "$RUN_OUT"
 assert_file "and the profile that has a launcher stays" "$DATA/fake-steps/Cookies"
+# Nor is a launcher that cannot be asked, because PlistBuddy, or any new process,
+# cannot start.
+MUTE_ENV="$SANDBOX/mute-env.sh"
+cat "$BASH_ENV" - > "$MUTE_ENV" <<'STUB'
+function /usr/libexec/PlistBuddy {
+  case "$2 $3" in "Print :${MUTE%% *} "*"/Fake Steps.app/"*) ${MUTE#* } ;; esac
+  command /usr/libexec/PlistBuddy "$@"
+}
+function /usr/bin/stat {
+  case "$*" in *"/Fake Steps.app") return 126 ;; esac
+  command /usr/bin/stat "$@"
+}
+STUB
+export MUTE
+for MUTE in "AIdentityProfile return 126" "AIdentityDataDir return 126" "AIdentityDataDir cannot_start"; do
+  BASH_ENV="$MUTE_ENV" ai prune -y
+  assert_rc_nonzero "prune stops when a launcher cannot be asked: $MUTE" "$RUN_RC" "$RUN_OUT"
+  assert_not_contains "before it lists the profile" "$RUN_OUT" "Profile data with no launcher"
+  assert_file "and the profile stays" "$DATA/fake-steps/Cookies"
+  cp -R "$APPS/Fake Steps.app" "$APPS/Fake Twin.app"
+  BASH_ENV="$MUTE_ENV" ai rm "Fake Twin" --purge -y
+  assert_rc_nonzero "so does rm --purge of another launcher on it" "$RUN_RC" "$RUN_OUT"
+  assert_file "and the profile stays" "$DATA/fake-steps/Cookies"
+done
+# Nor does a command go on that needs to know the folder itself. rename and add
+# would leave a launcher that opens an empty one.
+BASH_ENV="$MUTE_ENV" ai rename "Fake Steps" Walked
+assert_rc_nonzero "rename stops too" "$RUN_RC" "$RUN_OUT"
+assert_no_dir "with no new launcher" "$APPS/Fake Walked.app"
+AIDENTITY_DATA_ROOT="$SB/other-root" BASH_ENV="$MUTE_ENV" ai add "$ELECTRON_APP" --profile Steps
+assert_rc_nonzero "and add on a profile that exists" "$RUN_RC" "$RUN_OUT"
+assert_eq "which keeps its folder" "$DATA/fake-steps" "$(plist_key "$APPS/Fake Steps.app" AIdentityDataDir)"
+BASH_ENV="$MUTE_ENV" ai rm "Fake Steps" --purge -y
+assert_dir "and rm, with nothing removed" "$APPS/Fake Steps.app"
+unset MUTE
+# A launcher that lost the entry gets the same answer each time, so doctor and
+# rename name the way out.
+/usr/libexec/PlistBuddy -c 'Delete :AIdentityDataDir' "$APPS/Fake Steps.app/Contents/Info.plist"
+ai doctor
+assert_contains "doctor says what to do" "$RUN_OUT" "it records no profile folder — add the profile again"
+ai rename "Fake Steps" Walked
+assert_contains "rename names the command that repairs a launcher" "$RUN_OUT" 'aidentity add "Fake" --profile "Steps"'
+ai add "Fake" --profile "Steps"
+assert_eq "which finds the folder again" "$DATA/fake-steps" "$(plist_key "$APPS/Fake Steps.app" AIdentityDataDir)"
+assert_file "with the session in it" "$DATA/fake-steps/Cookies"
+# A stat that cannot start does not make one folder by two paths into two.
+ln -s "$DATA" "$SB/data-link"
+libcall eval "function /usr/bin/stat { cannot_start; }; launchers_sharing '$SB/data-link/fake-steps'"
+assert_eq "a launcher is found by another path of its folder" "Fake Steps" "$RUN_OUT"
+rm "$SB/data-link"
+# Nor is a list that a full disk has no room for (bash 3.2 keeps a here-document
+# in a file, and so does a newer one with BASH_COMPAT=50), or one that a program
+# that cannot start leaves short.
+FULL_DISK="trap '' XFSZ; ulimit -f 0"
+for ASK in "$FULL_DISK; all_launchers" "$FULL_DISK; claimed_dir_ids x" "$FULL_DISK; launchers_sharing x '' x" \
+  "$FULL_DISK; cmd_prune" "$FULL_DISK; cmd_restore" \
+  'app_search_dirs() { printf "/usr\n/bin\n"; }; find() { [ "$2" != /usr ] || return 126; }; APPS_DIR=/none; all_launchers' \
+  'function /usr/bin/stat { return 126; }; claimed_dir_ids "$APPS_DIR/Fake Steps.app"'; do
+  BASH_COMPAT=50 libcall eval "$ASK"
+  assert_rc "it fails with: $ASK" 1 "$RUN_RC" "$RUN_OUT"
+done
 ai rm "Fake Steps" --purge -y
 trash_reset
 
@@ -361,6 +423,10 @@ SPOT_T=$((SECONDS - SPOT_T))
 assert_rc "a search that does not end is ended" 1 "$RUN_RC" "$RUN_OUT"
 if [ "$SPOT_T" -ge 5 ] && [ "$SPOT_T" -le 30 ]; then _pass "after about 5 seconds"; else _fail "after about 5 seconds" "it took $SPOT_T"; fi
 if kill -0 "$(cat "$SPOT_PID")" 2>/dev/null; then _fail "and its process is gone"; else _pass "and its process is gone"; fi
+libcall eval 'mdfind() { return 126; }; spotlight query'
+assert_rc "one that cannot start gave no answer either" 1 "$RUN_RC" "$RUN_OUT"
+libcall eval 'mdfind() { return 1; }; spotlight query'
+assert_rc "but one that ends with 1 did" 0 "$RUN_RC" "$RUN_OUT"
 rm -f "$SPOT_PID"
 PATH="$SPOT_HANG:$PATH" ai_int "$SPOT_PID" doctor
 assert_rc "Ctrl-C during the search ends the command" 130 "$RUN_RC" "$RUN_OUT"
@@ -518,12 +584,26 @@ assert_dir "the old launcher is still there" "$APPS/Fake Intr.app"
 assert_eq "and still points at the session" "$DATA/fake-intr" "$(plist_key "$APPS/Fake Intr.app" AIdentityDataDir)"
 assert_no_dir "no half-built launcher is left" "$APPS/Fake Gone.app"
 assert_eq "no staging folder is left" "0" "$(find "$APPS" -maxdepth 1 -name '.aidentity-*' | wc -l | tr -d ' ')"
-# Ctrl-C a moment later: this mv has just put the new launcher in its place.
+# Ctrl-C at two exact moments: this mv has just put LAST_AT in its place. And one
+# more when it is about to put AGAIN there.
 LAST_STUB="$SANDBOX/stub-last"; mkdir -p "$LAST_STUB"
-printf '%s\n' '#!/bin/sh' '/bin/mv "$@"; rc=$?; for a; do last=$a; done' \
-  "case \"\$last\" in */'Fake Gone.app') : > '$SANDBOX/mv-done'; sleep 2 ;; esac" 'exit $rc' > "$LAST_STUB/mv"
+printf '%s\n' '#!/bin/sh' 'for a; do last=$a; done' \
+  '[ "${last##*/}" != "${AGAIN:-}" ] || kill -INT "$PPID" $$' '/bin/mv "$@"; rc=$?' \
+  "case \"\$last\" in */\"\$LAST_AT\") : > '$SANDBOX/mv-done'; sleep 2 ;; esac" 'exit $rc' > "$LAST_STUB/mv"
 chmod +x "$LAST_STUB/mv"
-PATH="$LAST_STUB:$PATH" ai_int "$SANDBOX/mv-done" rename "Fake Intr" Gone
+LAST_AT=fake-gone PATH="$LAST_STUB:$PATH" ai_int "$SANDBOX/mv-done" rename "Fake Intr" Gone
+assert_contains "Ctrl-C right after the data moved puts it back, and says so" "$RUN_OUT" \
+  "the profile was moved back to $DATA/fake-intr"
+assert_file "the session is where the old launcher looks" "$DATA/fake-intr/Cookies"
+rm -f "$SANDBOX/mv-done"
+AIDENTITY_DATA_ROOT="$SB/a|b" ai add "$ELECTRON_APP" --profile Pipe
+printf 'session\n' > "$SB/a|b/fake-pipe/Cookies"
+AIDENTITY_DATA_ROOT="$SB/a|b" LAST_AT=fake-gone AGAIN=fake-pipe PATH="$LAST_STUB:$PATH" \
+  ai_int "$SANDBOX/mv-done" rename "Fake Pipe" Gone
+assert_file "a second Ctrl-C does not stop that, nor does a | in the path" "$SB/a|b/fake-pipe/Cookies"
+AIDENTITY_DATA_ROOT="$SB/a|b" ai rm "Fake Pipe" --purge -y
+rm -f "$SANDBOX/mv-done"
+LAST_AT='Fake Gone.app' PATH="$LAST_STUB:$PATH" ai_int "$SANDBOX/mv-done" rename "Fake Intr" Gone
 assert_rc "with the new launcher in place, rename finishes in spite of Ctrl-C" 0 "$RUN_RC" "$RUN_OUT"
 assert_file "the session is where the new launcher looks" "$DATA/fake-gone/Cookies"
 assert_dir "the new launcher is there" "$APPS/Fake Gone.app"

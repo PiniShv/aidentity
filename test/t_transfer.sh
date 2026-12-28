@@ -678,10 +678,13 @@ TR_COUNT="$TR_COUNT" AIDENTITY_DATA_ROOT="$VSC_DATA" libcall eval '
     i=$((i + 1))
   done
   import_folder_owner "Fake Count_3" "$DATA_ROOT/fake-count-3" && echo "shared with: $IMPORT_OWNER"
-  printf "reads: %s\n" "$(wc -c < "$TR_COUNT" | tr -d " ")"'
+  printf "reads: %s\n" "$(wc -c < "$TR_COUNT" | tr -d " ")"
+  plist_get() { return 126; }; IMPORT_OWNERS_READ=0
+  import_folder_owner "Fake New" "$DATA_ROOT/fake-new"; echo "no answer: $IMPORT_SEARCH_FAILED"'
 assert_not_contains "50 new folders: none is shared" "$RUN_OUT" "wrongly shared"
 assert_contains "a folder a launcher uses is still found" "$RUN_OUT" "shared with: Fake Count 3"
 assert_eq "5 launchers and 51 entries: each launcher is read once" "reads: 5" "$(printf '%s\n' "$RUN_OUT" | grep '^reads: ')"
+assert_contains "one that cannot be asked makes the search a failed one" "$RUN_OUT" "no answer: 1"
 for p in 1 2 3 4 5; do tx rm "Fake Count $p" --purge -y; done
 rm -f "$TR_COUNT"
 

@@ -27,10 +27,11 @@ launcher_for() {
 }
 
 # Run a command, but for about that many seconds at most: then it is stopped,
-# and the status is 1. Spotlight and Launch Services can leave a caller waiting
-# for minutes while macOS is busy, and a command that asked one stood still with
-# no word of why. Call it in a subshell: the trap is for that one, so that
-# Ctrl-C stops the command too.
+# and the status is 1, as it is for one that could not start or was killed. A
+# status of its own does not count. Spotlight and Launch Services can leave a
+# caller waiting for minutes while macOS is busy, and a command that asked one
+# stood still with no word of why. Call it in a subshell: the trap is for that
+# one, so that Ctrl-C stops the command too.
 within() { # seconds, command...
   local end=$((SECONDS + $1 + 1))
   shift
@@ -40,6 +41,7 @@ within() { # seconds, command...
     [ "$SECONDS" -lt "$end" ] || { kill "$!" 2>/dev/null; return 1; }
     sleep 0.05
   done
+  wait "$!" || [ $? -lt 126 ]
 }
 
 # What Spotlight finds for a query, or 1, after saying so, when it does not
@@ -49,6 +51,12 @@ spotlight() { # query -> paths
   within 5 mdfind "$1" && return 0
   warn "Spotlight did not answer within 5 seconds, so only the launcher folder and the app folders were searched."
   return 1
+}
+
+# What to do when all_launchers returns 1, whatever the reason was.
+search_help() {
+  printf 'Check that every folder in %s can be read and that the disk is not full, then try again. Restarting your Mac can help.' \
+    "$(uiw_tilde "$APPS_DIR")"
 }
 
 # Every aidentity launcher that can be found, one path per line: the launcher
@@ -81,8 +89,8 @@ all_launchers() {
     [ -z "$filed" ] || printf '%s\n' "$filed"
     while IFS= read -r dir; do
       [ -d "$dir" ] && find -H "$dir" -maxdepth 2 -type d -name '.aidentity-*' -prune \
-        -o -type d -name '*.app' -print -prune 2>/dev/null
-    done <<EOF
+        -o -type d -name '*.app' -print -prune 2>/dev/null || [ $? -eq 1 ] || exit 1
+    done <<EOF || exit 1
 $(app_search_dirs)
 EOF
     [ -z "$elsewhere" ] || printf '%s\n' "$elsewhere"
@@ -91,7 +99,7 @@ EOF
   # and what it did not show, for whatever reason, was a launcher unseen.
   printf '%s\n' "$all" | while IFS= read -r dir; do
     case "$dir" in ''|*/.aidentity-*|*/.Trash/*|*/.Trashes/*) continue ;; esac
-    ! is_our_launcher "$dir" || printf '%s\n' "$dir"
+    is_our_launcher "$dir" && printf '%s\n' "$dir" || [ $? -eq 1 ] || exit 1
   done || rc=1
   return "$rc"
 }
@@ -105,10 +113,10 @@ claimed_dir_ids() { # [launcher list]
   if [ $# -gt 0 ]; then list=$1; else list=$(all_launchers) || rc=$?; fi
   while IFS= read -r app; do
     [ -n "$app" ] || continue
-    d=$(plist_get "$app" "AIdentityDataDir")
+    d=$(plist_get "$app" "AIdentityDataDir") || rc=1
     [ -n "$d" ] || continue
     id=$(dir_id "$d") && ids="$ids$id " || [ ! -d "$d" ] || rc=1
-  done <<EOF
+  done <<EOF || rc=1
 $list
 EOF
   printf '%s' "$ids"
@@ -143,6 +151,10 @@ cmd_rename() {
   old_data=$(plist_get "$app" "AIdentityDataDir")
   profile=$(plist_get "$app" "$MARKER_KEY")
   is_main_launcher "$app" && kind="main"
+  # The new launcher would open an empty folder.
+  [ -n "$kind$old_data" ] \
+    || die "Could not read which profile folder '$from' uses, so nothing was renamed. Run this again.
+    If it says the same, repair the launcher first: aidentity add \"$(app_ref "$src_app")\" --profile \"$profile\""
   badge=$(launcher_badge "$app" "$src_app" "$profile")
   hex=$(launcher_color "$app" "$from")
 
@@ -204,19 +216,22 @@ cmd_rename() {
     data root, so renaming it is not safe:
       $old_data"
       [ "$rc" -ne 1 ] || die "Could not look through every launcher for one that uses the same profile
-    directory, so nothing was renamed. Check that every folder in $APPS_DIR can be read."
+    directory, so nothing was renamed. $(search_help)"
       [ -z "$others" ] || die "Another launcher uses the same profile directory, and would open signed out: $others
     Remove that launcher first (without --purge, so the data stays), then rename."
-      mv "$old_data" "$new_data" || die "Could not move the profile directory to $new_data"
+      # Set first: an interrupt can come right after the move.
+      RENAME_FROM="$old_data"; RENAME_TO="$new_data"
+      mv "$old_data" "$new_data" || { RENAME_TO=""; die "Could not move the profile directory to $new_data"; }
       moved=1
-      RENAME_UNDO="$new_data|$old_data"
     fi
   fi
 
   if ! build_launcher "$src_app" "$to" "$new_data" "$new_label" "$badge" "$hex" "$kind" \
        "$(filter_extras "$(extras_of "$app/Contents/Info.plist")" "$src_app" "$kind")"; then
-    RENAME_UNDO=""
-    if [ "$moved" -eq 1 ] && ! mv "$new_data" "$old_data" 2>/dev/null; then
+    # The old folder is there again when its launcher was opened meanwhile: mv
+    # would put the data inside it.
+    if [ "$moved" -eq 1 ] && { [ -e "$old_data" ] || ! mv "$new_data" "$old_data" 2>/dev/null; }; then
+      RENAME_TO=""
       die "Could not build the renamed launcher, and could not move the profile back.
     The signed-in data is at: $new_data
     Move it back to $old_data by hand; '$from' still points there."
@@ -226,7 +241,7 @@ cmd_rename() {
 
   # The new launcher is in place and points at the moved data: an interrupt
   # from here on must not move it back.
-  RENAME_UNDO=""
+  RENAME_TO=""
 
   # After a case-only rename the old path IS the new launcher. Deleting it
   # would delete the launcher just built.
@@ -456,7 +471,7 @@ cmd_restore() {
     [ -n "$d" ] || continue
     label=$(restore_label "$d") || continue
     dirs+=("$d"); labels+=("$label")
-  done <<EOF
+  done <<EOF || die "Could not list the profile folders. $(search_help)"
 $list
 EOF
 
@@ -465,13 +480,13 @@ EOF
     [ -z "$want" ] && [ "$all" -eq 0 ] && return 0
     return 1
   fi
-  # A launcher in a folder that could not be read would not be seen, and its
-  # profile would show here as if it had none. Rebuilding it would give that
-  # profile a second launcher, so only the list goes on.
+  # A launcher that the search missed would have its profile listed here as if it
+  # had none. Rebuilding it would give that profile a second launcher, so only the
+  # list goes on.
   if [ "$searched" -eq 0 ]; then
-    [ -z "$want" ] && [ "$all" -eq 0 ] || die "A folder in $APPS_DIR could not be read, so a profile may still have a launcher in it. Nothing was restored.
-    Check the permissions of the folders in $APPS_DIR, then run this again."
-    warn "A folder in $APPS_DIR could not be read, so a profile below may still have a launcher in it."
+    [ -z "$want" ] && [ "$all" -eq 0 ] || die "Could not look through every launcher, so a profile may still have one. Nothing was restored.
+    $(search_help)"
+    warn "Could not look through every launcher, so a profile below may still have one."
   fi
 
   local i=0
@@ -516,7 +531,7 @@ cmd_prune() {
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     orphans+=("$d"); n=$((n+1))
-  done <<EOF
+  done <<EOF || die "Could not list the profile folders. $(search_help)"
 $list
 EOF
 
@@ -524,12 +539,12 @@ EOF
     ok "No orphaned profile data — every profile has a launcher."
     return 0
   fi
-  # A launcher in a folder that could not be read would not be seen, and its
-  # data would be listed here. Nobody is asked about a list that may be wrong.
+  # A launcher that the search missed would have its data listed here. Nobody is
+  # asked about a list that may be wrong.
   [ "$rc" -ne 2 ] || die "A profile folder may still have a launcher in another place. Nothing was moved.
     Run this again when Spotlight answers. Restarting your Mac can help."
-  [ "$rc" -eq 0 ] || die "A folder in $APPS_DIR could not be read, so a profile folder may still have a launcher in it. Nothing was moved.
-    Check the permissions of the folders in $APPS_DIR, then run this again."
+  [ "$rc" -eq 0 ] || die "Could not look through every launcher, so a profile folder may still have one. Nothing was moved.
+    $(search_help)"
 
   info "${C_BOLD}Profile data with no launcher pointing at it:${C_RESET}"
   info ""

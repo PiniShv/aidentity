@@ -21,13 +21,14 @@ else _fail "the stub list is bigger than a pipe buffer" "only $STUB_SIZE bytes";
 # running_on_profile, as rm, rename and prune ask it; uninstall.sh's copy; and
 # running_in_snapshot under one snapshot, as list and the menu ask it. All
 # three must give the answers a fresh look gives.
-probe_running() { # fresh, uninstall or snapshot; data dir -> RUNNING / STOPPED
+probe_running() { # fresh, uninstall or snapshot; data dir; [what goes wrong] -> RUNNING / STOPPED
   local lib=$LIB snap="" fn=running_on_profile
   case "$1" in uninstall) lib=$UNINST_LIB ;; snapshot) snap=proc_snapshot fn=running_in_snapshot ;; esac
   # `set --` first: a sourced file sees the caller's arguments, and
   # uninstall.sh reads $1 as an option.
-  PATH="$PGREP_STUB:$PATH" "$BASH_BIN" -c 'lib=$1 snap=$2 fn=$3 d=$4; set --; . "$lib" >/dev/null 2>&1
-    $snap; $fn "$d" && echo RUNNING || echo STOPPED' x "$lib" "$snap" "$fn" "$2"
+  PATH="$PGREP_STUB:$PATH" BASH_COMPAT=50 "$BASH_BIN" -c 'lib=$1 snap=$2 fn=$3 d=$4 why=$5; set --
+    . "$lib" >/dev/null 2>&1; eval "$why"
+    $snap; $fn "$d" && echo RUNNING || echo STOPPED' x "$lib" "$snap" "$fn" "$2" "${3:-}"
 }
 mkdir -p "$BUSY_DATA" "$DATA/fake-other"
 ln -sfn "$DATA" "$SB/data-alias"
@@ -44,6 +45,15 @@ for how in fresh uninstall snapshot; do
     "$(probe_running $how "$DATA//fake-busy")"
   assert_eq "$how: a different folder through the same symlink does not match" "STOPPED" \
     "$(probe_running $how "$SB/data-alias/fake-other")"
+  # No answer is not "not running": for the folder asked about, for one in the
+  # list, and on a full disk, where bash 3.2 (BASH_COMPAT=50) has no here-document.
+  for path in "$SB/data-alias/fake-other" "$BUSY_DATA"; do
+    assert_eq "$how: a stat that cannot start for ${path##*/} counts as running" "RUNNING" \
+      "$(probe_running $how "$SB/data-alias/fake-other" "function /usr/bin/stat {
+        [ \"\$4\" != '$path' ] || cannot_start; command /usr/bin/stat \"\$@\"; }")"
+  done
+  assert_eq "$how: a full disk does not hide a running profile" "RUNNING" \
+    "$(probe_running $how "$SB/data-alias/fake-busy" 'trap "" XFSZ; ulimit -f 0')"
 done
 # A variable of the snapshot's name in the environment is not a snapshot:
 # PS_RC=0 with an empty list would read as "nothing is running".

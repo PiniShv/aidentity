@@ -277,6 +277,14 @@ assert_contains "removing a symlinked launcher keeps the data of the real one" "
   "another launcher uses the same directory: $APPS/Filed/Fake Shared Copy.app"
 assert_file "and the data stays" "$DATA/fake-shared/Cookies"
 assert_dir "the launcher in the folder is still there" "$APPS/Filed/Fake Shared Copy.app"
+# And to one that is where no search looks.
+mv "$APPS/Filed/Fake Shared Copy.app" "$SB/"
+ln -s "$SB/Fake Shared Copy.app" "$APPS/Fake Shared Copy.app"
+ai rm "Fake Shared Copy" --purge -y
+assert_contains "it is kept too for a launcher that only the symlink led to" "$RUN_OUT" \
+  "another launcher uses the same directory: $SB/Fake Shared Copy.app"
+assert_file "and the data stays" "$DATA/fake-shared/Cookies"
+mv "$SB/Fake Shared Copy.app" "$APPS/Filed/"
 
 # A folder in the launcher directory that cannot be read could hold the
 # other launcher. Not knowing is not "no other launcher": the data is kept.
@@ -521,31 +529,40 @@ libcall trash_path "$SB/tp/fake-dangle"
 assert_eq "a name held by a broken symlink is skipped" "$SB_TRASH/fake-dangle 2" "$RUN_OUT"
 if [ -L "$SB_TRASH/fake-dangle" ]; then _pass "and the symlink is left as it was"; else _fail "and the symlink is left as it was" "it is gone"; fi
 
-# Something takes the free name in the moment before the move. A stub mv
-# makes a folder there first, then runs the real one.
-RACE_BIN="$SANDBOX/stub-race"
-mkdir -p "$RACE_BIN"
-printf '%s\n' '#!/bin/sh' 'prev=""; last=""' 'for a in "$@"; do prev=$last; last=$a; done' \
-  'mkdir "$last"' '[ -z "${RACE_INNER:-}" ] || mkdir "$last/${prev##*/}"' 'exec /bin/mv "$@"' > "$RACE_BIN/mv"
-chmod +x "$RACE_BIN/mv"
+# A GNU mv first on the PATH does not know -h.
+GNU_BIN="$SANDBOX/stub-gnu"
+mkdir -p "$GNU_BIN" "$SB/tp/gnu"
+printf '%s\n' '#!/bin/sh' 'echo "mv: invalid option -- h" >&2; exit 1' > "$GNU_BIN/mv"
+chmod +x "$GNU_BIN/mv"
+PATH="$GNU_BIN:$PATH" libcall trash_path "$SB/tp/gnu"
+assert_eq "a GNU mv first on the PATH does not stop the move" "$SB_TRASH/gnu" "$RUN_OUT"
+
+# Something takes the free name in the moment before the move. This mv makes
+# a folder there first, or a symlink to RACE_LINK, then runs the real one.
+RACE_ENV="$SANDBOX/race-env.sh"
+cat "$BASH_ENV" - > "$RACE_ENV" <<'STUB'
+function /bin/mv { # -h -n, the folder, its new place
+  if [ -n "${RACE_LINK:-}" ]; then ln -s "$RACE_LINK" "$4"; else mkdir "$4"; fi
+  [ -z "${RACE_INNER:-}" ] || mkdir "$4/${3##*/}"
+  command /bin/mv "$@"
+}
+STUB
 mkdir -p "$SB/tp/fake-raced"
 printf 'keep\n' > "$SB/tp/fake-raced/keep.txt"
-PATH="$RACE_BIN:$PATH" libcall trash_path "$SB/tp/fake-raced"
+BASH_ENV="$RACE_ENV" libcall trash_path "$SB/tp/fake-raced"
 assert_eq "an empty folder made at the name holds it, and that is where it says" \
   "$SB_TRASH/fake-raced/fake-raced" "$RUN_OUT"
 assert_file "it is there" "$SB_TRASH/fake-raced/fake-raced/keep.txt"
 mkdir -p "$SB/tp/fake-raced"
 printf 'keep\n' > "$SB/tp/fake-raced/keep.txt"
-RACE_INNER=1 PATH="$RACE_BIN:$PATH" libcall trash_path "$SB/tp/fake-raced"
+RACE_INNER=1 BASH_ENV="$RACE_ENV" libcall trash_path "$SB/tp/fake-raced"
 assert_rc_nonzero "with that name inside it taken too, nothing is replaced" "$RUN_RC" "$RUN_OUT"
 assert_contains "it says why" "$RUN_OUT" "was taken just before the move"
 assert_file "and the data stays where it was" "$SB/tp/fake-raced/keep.txt"
 # A symlink made at the name is never followed: that would move the data out
 # of the Trash, to wherever the link leads.
 mkdir -p "$SB/tp/elsewhere"
-printf '%s\n' '#!/bin/sh' 'last=""' 'for a in "$@"; do last=$a; done' \
-  'ln -s "$RACE_LINK" "$last"' 'exec /bin/mv "$@"' > "$RACE_BIN/mv"
-RACE_LINK="$SB/tp/elsewhere" PATH="$RACE_BIN:$PATH" libcall trash_path "$SB/tp/fake-raced"
+RACE_LINK="$SB/tp/elsewhere" BASH_ENV="$RACE_ENV" libcall trash_path "$SB/tp/fake-raced"
 assert_rc_nonzero "a symlink made at the name just before the move is not followed" "$RUN_RC" "$RUN_OUT"
 assert_file "the data stays where it was" "$SB/tp/fake-raced/keep.txt"
 assert_eq "and nothing went where the symlink leads" "" "$(ls -A "$SB/tp/elsewhere")"

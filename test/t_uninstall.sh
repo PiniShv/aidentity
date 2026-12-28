@@ -270,21 +270,44 @@ rm -rf "$UN_OUT" "$DATA/fake-away"
 mkdir -p "$DATA"
 trash_reset
 
+# For a run with BASH_ENV="$UN_ENV": stat cannot start while UN_NO_STAT is there.
+# No pgrep: other apps that run on this Mac do not count here.
+UN_ENV="$SANDBOX/un-env.sh"
+UN_NO_STAT="$SANDBOX/un-no-stat"
+{ cat "$BASH_ENV"
+  printf 'pgrep() { return 1; }\nfunction /usr/bin/stat {
+    [ ! -e "%s" ] || case "$*" in *%%d:%%i*) cannot_start ;; esac; command /usr/bin/stat "$@"; }\n' "$UN_NO_STAT"
+} > "$UN_ENV"
+touch "$UN_NO_STAT"
+
 # A usual launcher that shares its folder with a launcher found elsewhere is
 # removed, and the folder stays for the other one. The list says so before
-# the question.
+# the question. Also when stat cannot start.
 un_prepare
 mkdir -p "$UN_OUT"
 cp -R "$APPS/Fake Bye.app" "$UN_OUT/Fake Twin.app"
 printf '%s\n' '#!/bin/sh' "printf '%s\\n' '$UN_OUT/Fake Twin.app'" > "$UN_MDFIND/mdfind"
 chmod +x "$UN_MDFIND/mdfind"
-un_tty 'delete\n'
+BASH_ENV="$UN_ENV" un_tty 'delete\n'
 assert_no_dir "the usual launcher that shares a folder is removed" "$APPS/Fake Bye.app"
 assert_contains "the list says its data is kept" "$RUN_OUT" "used by a launcher found elsewhere — will be KEPT"
 assert_file "the shared folder is where it was" "$DATA/fake-bye/Cookies"
 assert_no_dir "and not in the Trash" "$UN_TRASH/fake-bye"
 assert_dir "the launcher found elsewhere stays" "$UN_OUT/Fake Twin.app"
 printf '#!/bin/sh\nexit 0\n' > "$UN_MDFIND/mdfind"
+rm -rf "$UN_OUT" "$DATA/fake-bye"
+mkdir -p "$DATA"
+trash_reset
+
+# The same when no search finds the other one, and only a symlink leads to it.
+un_prepare
+mkdir -p "$UN_OUT"
+mv "$APPS/Fake Bye.app" "$UN_OUT/"
+ln -s "$UN_OUT/Fake Bye.app" "$APPS/Fake Bye.app"
+un_tty 'delete\n'
+assert_no_dir "a symlink to a launcher is removed" "$APPS/Fake Bye.app"
+assert_contains "the launcher it led to is named" "$RUN_OUT" "$UN_OUT/Fake Bye.app"
+assert_file "and its data stays" "$DATA/fake-bye/Cookies"
 rm -rf "$UN_OUT" "$DATA/fake-bye"
 mkdir -p "$DATA"
 trash_reset
@@ -369,12 +392,14 @@ trash_reset
 
 # A launcher made for a listed folder while the question waited (here by
 # restore) keeps that folder: it is asked again before the move. Another
-# folder no launcher uses still goes to the Trash.
+# folder no launcher uses still goes to the Trash. Here stat cannot start from
+# then on.
 ai add "$ELECTRON_APP" --profile Late
 printf 'session\n' > "$DATA/fake-late/Cookies"
 ai rm "Fake Late" -y
 make_orphan "$DATA/fake-stray-late"
-un_tty_late 'ai restore "Fake Late"' 'delete\n'
+rm "$UN_NO_STAT"
+BASH_ENV="$UN_ENV" un_tty_late 'ai restore "Fake Late"; touch "$UN_NO_STAT"' 'delete\n'
 assert_dir "restore made the launcher while the question waited" "$APPS/Fake Late.app"
 assert_contains "the folder it uses is kept" "$RUN_OUT" "Kept fake-late — a launcher uses it now."
 assert_file "where it was" "$DATA/fake-late/Cookies"
@@ -387,10 +412,10 @@ trash_reset
 
 # A launcher that could not be removed keeps its folder: it is still there,
 # and would open signed out. Its folders are read-only here, so rm cannot
-# empty it.
+# empty it, and stat cannot start.
 un_prepare
 chmod -R a-w "$APPS/Fake Bye.app"
-un_tty 'delete\n'
+BASH_ENV="$UN_ENV" un_tty 'delete\n'
 chmod -R u+w "$APPS/Fake Bye.app"
 assert_contains "a launcher it cannot remove is reported" "$RUN_OUT" \
   "Could not remove $APPS/Fake Bye.app — it is still there."
@@ -405,9 +430,10 @@ mkdir -p "$DATA"
 trash_reset
 
 # A launcher made while the question waited, here a copy under another name,
-# keeps the folder of a launcher that is removed: it records it too.
+# keeps the folder of a launcher that is removed: it records it too. UN_NO_STAT is
+# still there, so here stat cannot start from the beginning.
 un_prepare
-un_tty_late 'cp -R "$APPS/Fake Bye.app" "$APPS/Fake Twin.app"' 'delete\n'
+BASH_ENV="$UN_ENV" un_tty_late 'cp -R "$APPS/Fake Bye.app" "$APPS/Fake Twin.app"' 'delete\n'
 assert_no_dir "the listed launcher is removed" "$APPS/Fake Bye.app"
 assert_contains "the folder the new one records is kept" "$RUN_OUT" \
   "Kept the data for Fake Bye — a launcher uses it now."
@@ -460,9 +486,30 @@ assert_file "and so does its data" "$DATA/fake-bye/Cookies"
 rm -rf "$APPS/Private" "$APPS/Fake Bye.app" "$DATA/fake-hidden" "$DATA/fake-bye"
 mkdir -p "$DATA"
 trash_reset
+# So does a step of the search that fails, a launcher that cannot be asked, and a
+# full disk: bash 3.2 keeps a here-document in a file, and so does a newer one
+# with BASH_COMPAT=50.
+un_prepare
+un_mute() { printf 'function /usr/libexec/PlistBuddy { [ "$2" != "Print :%s" ] || %s; command /usr/libexec/PlistBuddy "$@"; }' "$1" "$2"; }
+for UN_WHY in 'awk() { return 1; }' 'find() { [ "$4" != 2 ] || return 126; }' 'trap "" XFSZ; ulimit -f 0' \
+  "$(un_mute AIdentityProfile 'return 126')" "$(un_mute AIdentityDataDir 'return 126')" \
+  "$(un_mute AIdentityDataDir cannot_start)"; do
+  for UN_SCAN in scan_launchers claimed_now; do
+    RUN_OUT=$(BASH_COMPAT=50 "$BASH_BIN" -c 'lib=$1 why=$2 scan=$3; set --; . "$lib" >/dev/null 2>&1
+      eval "$why"; rc=0; "$scan" >/dev/null 2>&1 || rc=$?; echo "rc=$rc"' x "$UNINST_LIB" "$UN_WHY" "$UN_SCAN")
+    assert_eq "$UN_SCAN fails with: $UN_WHY" "rc=1" "$RUN_OUT"
+  done
+done
+# The folder that a launcher records is not listed as no launcher's, with stat
+# giving no answer for the path it records. The data root has another path here.
+ln -s "$DATA" "$SB/data-link"
+RUN_OUT=$(AIDENTITY_DATA_ROOT="$SB/data-link" "$BASH_BIN" -c 'lib=$1 recorded=$2; set --; . "$lib" >/dev/null 2>&1
+  function /usr/bin/stat { case "$*" in *"$recorded") cannot_start ;; esac; command /usr/bin/stat "$@"; }
+  scan_launchers; echo "${#LAUNCHERS[@]} launcher, ${#ORPHANS[@]} orphans"' x "$UNINST_LIB" "$DATA/fake-bye")
+assert_eq "a stat that cannot start does not make a launcher's folder an orphan" "1 launcher, 0 orphans" "$RUN_OUT"
+rm "$SB/data-link"
 
 # AIDENTITY_DATA_ROOT can be any folder: what is not a profile stays in it.
-un_prepare
 make_orphan "$DATA/fake-stray"
 mkdir -p "$DATA/Holiday photos" "$DATA/Fake/Default"
 printf 'x\n' > "$DATA/Holiday photos/one.jpg"

@@ -121,11 +121,22 @@ is_our_launcher() {
   /usr/libexec/PlistBuddy -c "Print :$MARKER_KEY" "$1/Contents/Info.plist" >/dev/null 2>&1
 }
 
-# A missing key is normal, not fatal: PlistBuddy exits non-zero and 'set -e'
+# A missing key is normal, not fatal: PlistBuddy exits with 1 and 'set -e'
 # would take the whole script down mid-scan, silently, before anything is even
-# listed. Absent reads as empty.
+# listed. Absent reads as empty. Any other failure is no answer, as when
+# PlistBuddy could not start: a search must not take that for a no, or it moves
+# the data of a launcher that is there.
 plist_get() {
-  /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || [ $? -eq 1 ]
+}
+
+# Whether a folder is one of the others, however each is spelled. -ef starts no
+# program that could fail to answer.
+is_one_of() { # folder, others...
+  local other folder="$1"
+  shift
+  for other in "$@"; do [ "$other" -ef "$folder" ] && return 0; done
+  return 1
 }
 
 # Is this recorded data directory genuinely inside our data root? A plain prefix
@@ -233,29 +244,30 @@ running_in_snapshot() {
     *"user-data-dir=$1 "*|*"user-data-dir=$1$nl"*) return 0 ;;
   esac
   # The same directory under another spelling — a symlinked root, "//", a
-  # trailing slash — is the same profile: compare directory identities.
-  want=$(/usr/bin/stat -L -f '%d:%i' "$1" 2>/dev/null) || return 1
-  [ -n "$PS_IDS" ] || PS_IDS=$(proc_dir_ids "$PS_LIST")
+  # trailing slash — is the same profile: compare directory identities. A stat
+  # that gave no answer, not even its 1, counts as running too.
+  want=$(/usr/bin/stat -L -f '%d:%i' "$1" 2>/dev/null) || { [ $? -eq 1 ] && return 1; return 0; }
+  [ -n "$PS_IDS" ] || PS_IDS=$(proc_dir_ids "$PS_LIST") || return 0
   case "$PS_IDS" in *"|$want|"*) return 0 ;; esac
   return 1
 }
 
 # The identity (device:inode) of each path a process in the list names with
 # --user-data-dir, up to the next " --" or the end of its line, as "|id|id|".
+# Call it in a subshell: it turns globbing off.
 proc_dir_ids() { # process list
-  local line rest path id seen="|" ids="|"
-  while IFS= read -r line; do
+  local line rest path id seen="|" ids="|" IFS=$'\n'
+  set -f
+  for line in $1; do
     rest=$line
     while :; do
       case "$rest" in *user-data-dir=*) rest=${rest#*user-data-dir=} ;; *) break ;; esac
       path=${rest%% --*}
       case "$seen" in *"|$path|"*) continue ;; esac
       seen="$seen$path|"
-      id=$(/usr/bin/stat -L -f '%d:%i' "$path" 2>/dev/null) && ids="$ids$id|"
+      id=$(/usr/bin/stat -L -f '%d:%i' "$path" 2>/dev/null) && ids="$ids$id|" || [ $? -eq 1 ] || return 1
     done
-  done <<EOF
-$1
-EOF
+  done
   printf '%s' "$ids"
 }
 
@@ -343,8 +355,9 @@ trash_path() { # path -> prints where it went
   id=$(/usr/bin/stat -f %d:%i "$src" 2>/dev/null) || id=""
   # -n: never replace an item that took the name since the check above. -h:
   # never follow a symlink put there, which would move the data out of the
-  # Trash, perhaps by a copy to another volume.
-  err=$(mv -h -n "$src" "$dest" 2>&1) || err=${err:-mv failed}
+  # Trash, perhaps by a copy to another volume. /bin/mv: a GNU mv first on
+  # PATH does not know -h.
+  err=$(/bin/mv -h -n "$src" "$dest" 2>&1) || err=${err:-mv failed}
   err=${err#mv: }
   if [ -e "$src" ] || [ -L "$src" ]; then
     warn "Could not move $src to the Trash: ${err:-$dest was taken just before the move}. Nothing was deleted."
@@ -519,7 +532,8 @@ MOVED_DATA=0
 # These three are copies of aidentity's own; scripts/guards.sh compares them.
 
 # Run a command, but for about that many seconds at most: then it is stopped,
-# and the status is 1. Call it in a subshell: it sets a trap.
+# and the status is 1, as it is for one that could not start or was killed. A
+# status of its own does not count. Call it in a subshell: it sets a trap.
 within() { # seconds, command...
   local end=$((SECONDS + $1 + 1))
   shift
@@ -529,6 +543,7 @@ within() { # seconds, command...
     [ "$SECONDS" -lt "$end" ] || { kill "$!" 2>/dev/null; return 1; }
     sleep 0.05
   done
+  wait "$!" || [ $? -lt 126 ]
 }
 
 # What Spotlight finds for a query, or 1, after saying so, when it does not
@@ -561,9 +576,10 @@ is_profile_dir() { # folder
 # hit is still checked for the marker key before it is listed.
 #
 # Returns non-zero, after printing what it did find, when part of the launcher
-# directory could not be searched (a folder in it that cannot be read), as
-# aidentity's own all_launchers does, or when Spotlight did not answer: a
-# launcher there would go unseen, and its data would look like no launcher's.
+# directory could not be searched (a folder in it that cannot be read) or a step
+# of the search failed, as aidentity's own all_launchers does, or when Spotlight
+# did not answer: a launcher there would go unseen, and its data would look like
+# no launcher's.
 # The app folders are searched as far as they can be.
 discover_launchers() {
   local app dir id ids=" " rc=0 filed="" elsewhere DIRS=()
@@ -583,20 +599,25 @@ discover_launchers() {
     for dir in ${DIRS[@]+"${DIRS[@]}"}; do
       [ -n "$dir" ] && [ -d "$dir" ] || continue
       find -H "$dir" -maxdepth 2 -type d -name '.aidentity-*' -prune \
-        -o -type d -name '*.app' -print -prune 2>/dev/null || true
+        -o -type d -name '*.app' -print -prune 2>/dev/null || [ $? -eq 1 ] || exit 1
     done
     [ -z "$elsewhere" ] || printf '%s\n' "$elsewhere"
+    # The launcher a symlink leads to can be where none of these look. Last, so
+    # that one of them names it if it can.
+    for app in "$APPS_DIR"/*.app; do
+      [ ! -L "$app" ] || (command cd -P "$app" 2>/dev/null && pwd -P) || true
+    done
   } | awk 'NF && !seen[$0]++' | while IFS= read -r app; do
     case "$app" in */.aidentity-*|*/.Trash/*|*/.Trashes/*) continue ;; esac
     # One folder by two paths (a symlinked launcher folder) is one launcher. A
     # path that is itself a symlink stays: rm on it would remove only the link.
     if [ ! -L "$app" ]; then
-      id=$(dir_id "$app") || continue
+      id=$(dir_id "$app") || id=$app
       case "$ids" in *" $id "*) continue ;; esac
       ids="$ids$id "
     fi
-    is_our_launcher "$app" && printf '%s\n' "$app"
-  done
+    is_our_launcher "$app" && printf '%s\n' "$app" || [ $? -eq 1 ] || exit 1
+  done || rc=1
   return "$rc"
 }
 
@@ -615,16 +636,17 @@ in_usual_place() {
   return 1
 }
 
-# Returns non-zero when the launcher search was incomplete. The lists are then
-# not safe to act on: a launcher that was missed has its data among ORPHANS.
+# Returns non-zero when the launcher search was incomplete, or its result could
+# not be read: bash 3.2 keeps a here-document in a temporary file, and with no
+# room for one the loop does not run. The lists are then not safe to act on: a
+# launcher that was missed has its data among ORPHANS.
 # A launcher found elsewhere claims its data too, so that data is never an orphan.
 scan_launchers() {
-  local app label d id claimed=" " found rc=0
+  local app label d found rc=0
   found=$(discover_launchers) || rc=1
   while IFS= read -r app; do
     [ -n "$app" ] || continue
-    d=$(plist_get "$app" "AIdentityDataDir")
-    if id=$(dir_id "$d"); then claimed="$claimed$id "; fi
+    d=$(plist_get "$app" "AIdentityDataDir") || rc=1
     if ! in_usual_place "$app"; then
       ELSEWHERE+=("$app")
       ELSEWHERE_DATA+=("$d")
@@ -635,36 +657,34 @@ scan_launchers() {
     LABELS+=("$label")
     PROFILES+=("$(plist_get "$app" "$MARKER_KEY")")
     DATA_DIRS+=("$d")
-  done <<EOF
+  done <<EOF || rc=1
 $found
 EOF
   [ -d "$DATA_ROOT" ] || return "$rc"
   for d in "$DATA_ROOT"/*; do
     [ -d "$d" ] || continue
-    id=$(dir_id "$d") || continue
-    case "$claimed" in *" $id "*) continue ;; esac
+    ! is_one_of "$d" ${DATA_DIRS[@]+"${DATA_DIRS[@]}"} ${ELSEWHERE_DATA[@]+"${ELSEWHERE_DATA[@]}"} || continue
     data_is_ours "$d" && is_profile_dir "$d" || continue
     ORPHANS+=("$d")
   done
   return "$rc"
 }
 
-# The identities of the folders that the launchers found right now record, as
-# " id id ". Asked again after the question, as prune does: the scan is as old
-# as the question, and a launcher may have been made for one of those folders
-# since, by 'aidentity restore' for example. Fails when the search does: not
-# knowing is not "no launcher uses it".
+# Adds the folders that the launchers found right now record to CLAIMED, which
+# the caller makes local. Asked again after the question, as prune does: the scan
+# is as old as the question, and a launcher may have been made for one of those
+# folders since, by 'aidentity restore' for example. Fails when the search does:
+# not knowing is not "no launcher uses it".
 claimed_now() {
-  local app d id ids=" " found
+  local app d found
   found=$(discover_launchers) || return 1
   while IFS= read -r app; do
     [ -n "$app" ] || continue
-    d=$(plist_get "$app" "AIdentityDataDir")
-    if id=$(dir_id "$d"); then ids="$ids$id "; fi
-  done <<EOF
+    d=$(plist_get "$app" "AIdentityDataDir") || return 1
+    CLAIMED+=("$d")
+  done <<EOF || return 1
 $found
 EOF
-  printf '%s' "$ids"
 }
 
 # The launchers found elsewhere and their data, which nothing here touches.
@@ -685,12 +705,7 @@ show_elsewhere() {
 # Show exactly what would go, then ask. Returns 1 if the user declines, and 2
 # if there is no terminal to ask on.
 confirm_removal() {
-  local i data running=0 d id kept=" "
-
-  # A folder a launcher found elsewhere records stays for it.
-  for d in ${ELSEWHERE_DATA[@]+"${ELSEWHERE_DATA[@]}"}; do
-    if id=$(dir_id "$d"); then kept="$kept$id "; fi
-  done
+  local i data running=0 d
 
   if [ "${#LAUNCHERS[@]}" -gt 0 ]; then
     info "${C_BOLD}These launchers were built by aidentity:${C_RESET}"
@@ -707,7 +722,7 @@ confirm_removal() {
     if [ -n "$data" ]; then
       if data_is_ours "$data"; then
         printf '    data      %s  (%s)\n' "$data" "$(human_size "$data")"
-        if id=$(dir_id "$data") && case "$kept" in *" $id "*) true ;; *) false ;; esac; then
+        if is_one_of "$data" ${ELSEWHERE_DATA[@]+"${ELSEWHERE_DATA[@]}"}; then
           printf '              %sused by a launcher found elsewhere — will be KEPT%s\n' "$C_YELLOW" "$C_RESET"
         fi
       else
@@ -801,7 +816,7 @@ remove_data() {
 }
 
 remove_launchers() {
-  local i app data d id kept="" claimed searched=1 gone=()
+  local i app data d searched=1 gone=() CLAIMED=()
 
   i=0
   while [ "$i" -lt "${#LAUNCHERS[@]}" ]; do
@@ -824,6 +839,8 @@ remove_launchers() {
     fi
     i=$((i + 1))
   done
+  # claimed_now cannot find these when only a symlink removed above led there.
+  CLAIMED=(${ELSEWHERE_DATA[@]+"${ELSEWHERE_DATA[@]}"})
   for app in ${ELSEWHERE[@]+"${ELSEWHERE[@]}"}; do
     warn "Found elsewhere, not removed: $app"
     LEFT_BEHIND=$((LEFT_BEHIND + 1))
@@ -835,10 +852,10 @@ remove_launchers() {
   # Info.plist says now, even when a removed one shares it.
   i=0
   while [ "$i" -lt "${#LAUNCHERS[@]}" ]; do
-    if [ "${gone[$i]}" -eq 0 ] && id=$(dir_id "${DATA_DIRS[$i]}"); then
+    if [ "${gone[$i]}" -eq 0 ] && [ -d "${DATA_DIRS[$i]}" ]; then
       warn "Kept the data for ${LABELS[$i]} — its launcher is still there."
       LEFT_BEHIND=$((LEFT_BEHIND + 1))
-      kept="$kept$id "
+      CLAIMED+=("${DATA_DIRS[$i]}")
     fi
     i=$((i + 1))
   done
@@ -846,9 +863,7 @@ remove_launchers() {
   # for a listed folder while the question waited. If they cannot all be
   # looked for (a folder made unreadable while it asked), no data is moved:
   # a launcher that was missed would open signed out.
-  if claimed=$(claimed_now); then
-    claimed="$claimed$kept"
-  else
+  if ! claimed_now; then
     searched=0
     warn "Kept all profile data — could not search everywhere for a launcher that uses it."
     dim "    Re-run this script to move the data to the Trash."
@@ -859,7 +874,7 @@ remove_launchers() {
   while [ "$searched" -eq 1 ] && [ "$i" -lt "${#LAUNCHERS[@]}" ]; do
     data="${DATA_DIRS[$i]}"
     if [ "${gone[$i]}" -eq 1 ] && [ -n "$data" ]; then
-      if id=$(dir_id "$data") && case "$claimed" in *" $id "*) true ;; *) false ;; esac; then
+      if is_one_of "$data" ${CLAIMED[@]+"${CLAIMED[@]}"}; then
         warn "Kept the data for ${LABELS[$i]} — a launcher uses it now."
         LEFT_BEHIND=$((LEFT_BEHIND + 1))
       else
@@ -871,13 +886,10 @@ remove_launchers() {
 
   for d in ${ORPHANS[@]+"${ORPHANS[@]}"}; do
     [ "$searched" -eq 1 ] || break
-    if id=$(dir_id "$d"); then
-      case "$claimed" in
-        *" $id "*)
-          warn "Kept $(basename "$d") — a launcher uses it now."
-          LEFT_BEHIND=$((LEFT_BEHIND + 1))
-          continue ;;
-      esac
+    if is_one_of "$d" ${CLAIMED[@]+"${CLAIMED[@]}"}; then
+      warn "Kept $(basename "$d") — a launcher uses it now."
+      LEFT_BEHIND=$((LEFT_BEHIND + 1))
+      continue
     fi
     remove_data "$d" "$(basename "$d")"
   done
@@ -918,8 +930,9 @@ main() {
   if ! scan_launchers; then
     die "Could not search everywhere for launchers. One that was missed would lose its
     profile data to the Trash while it still uses it, so no launchers or profile
-    data were removed. Make every folder in $APPS_DIR readable, then re-run this
-    script. If Spotlight did not answer, try again later or restart your Mac first."
+    data were removed. Check that every folder in $APPS_DIR can be read and that
+    the disk is not full, then re-run this script. If Spotlight did not answer, try
+    again later. Restarting your Mac can help."
   fi
 
   if [ "${#LAUNCHERS[@]}" -eq 0 ] && [ "${#ORPHANS[@]}" -eq 0 ]; then

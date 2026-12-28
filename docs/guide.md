@@ -545,7 +545,7 @@ Each profile is a card with its launcher's icon, its name and whether it is runn
 - **Changes made elsewhere** show when you come back to the window, after each action, and after **Refresh**. In between, the window does not check by itself. A newly installed app shows after **Refresh**.
 - **A Main launcher** can be removed here, which leaves your original account alone. To make one, choose **Add profile**, then **Open my original account instead**. It needs no name.
 - **Names that start with a hyphen** cannot be passed to the commands safely. Their cards say so, and their buttons are turned off. In the terminal, `./` before the name works with every command, for example `aidentity open "./-Odd Work"`.
-- **Removed profiles are not listed if a launcher folder could not be read.** The window then says so, because a profile in the list might still have a launcher. Check the permissions of the folders in `~/Applications`, then choose **Refresh**.
+- **Removed profiles are not listed if the window could not look through every launcher.** It then says so, because a profile in the list might still have a launcher. Check that every folder in `~/Applications` can be read and that the disk is not full, then choose **Refresh**.
 - **It needs macOS 12.3 or later and a desktop you are logged in to.** It is tested on macOS 15 and later; on macOS 12.3 to 14 it has not been tried. It does not work in an SSH session. If the window cannot open, `aidentity` says why, and you can use `aidentity ui` instead. While the window is open, the terminal waits for it.
 - **In the Dock it is called `osascript`** when you open it from a terminal. That is the program of macOS that draws the window, so the Dock and the app switcher show its name and a plain icon. When you open the window with [its own icon](#aidentity-ui---icon), they show the name and the icon of `aidentity`.
 - **Keys.** Tab and Shift-Tab move through the buttons and fields. In a dialog, Return in a text field confirms, and Esc cancels as long as the action has not started. Cmd-W and Cmd-Q close the window.
@@ -707,7 +707,7 @@ aidentity rename "Claude Work" Client
 
 The second name is the new *account* name. The app name stays first. This example makes `~/Applications/Claude Client.app` and moves the data to `.../profiles/claude-client`. The data moves first and the launcher is rebuilt second. If the rebuild fails, or you interrupt it, the data moves back. Once the new launcher is in place, the rename finishes even if you interrupt it. A badge you picked by hand stays. A default badge follows the new name.
 
-`rename` refuses while the profile is running, and when the new name is already taken. It also refuses when another launcher uses the same data folder, such as a copy made in Finder: that one would open signed out. For the same reason, it does not rename a symlink to a launcher.
+`rename` refuses while the profile is running, and when the new name is already taken. It also refuses when another launcher uses the same data folder, such as a copy made in Finder: that one would open signed out. For the same reason, it does not rename a symlink to a launcher. When it cannot read which data folder the launcher uses, it changes nothing and prints the command that repairs the launcher.
 
 ### `aidentity set`
 

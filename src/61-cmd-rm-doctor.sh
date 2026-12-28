@@ -19,11 +19,15 @@ cmd_rm() {
   assert_ours "$app"
 
   # Read everything needed afterwards now — the launcher is about to go.
-  local data target profile main=0
-  data=$(plist_get "$app" "AIdentityDataDir")
+  local data target profile main=0 behind=""
+  data=$(plist_get "$app" "AIdentityDataDir") \
+    || die "Could not read which profile folder '$want' uses, so nothing was removed. Run this again."
   target=$(plist_get "$app" "AIdentityTargetApp")
   profile=$(plist_get "$app" "$MARKER_KEY")
   is_main_launcher "$app" && main=1
+  # Only the symlink goes. The launcher behind it stays, on the same data, and it
+  # can be where no search finds it.
+  [ ! -L "$app" ] || behind=$(readlink "$app") || behind=$app
 
   if [ "$main" -eq 1 ] && [ "$purge" -eq 1 ]; then
     warn "'$want' opens $(bundle_name "$target")'s own account. aidentity never deletes that
@@ -107,6 +111,7 @@ cmd_rm() {
       dim "  To move the data to the Trash: aidentity prune"
       return 1
     fi
+    others=${others:-$behind}
     if [ -n "$others" ]; then
       warn "Profile data kept — another launcher uses the same directory: $others"
       dim "  $data"
@@ -155,8 +160,7 @@ cmd_rm() {
 # too. That is safe only because build_launcher and rename never work through
 # a symlink: the launcher behind it would stay, on the same folder.
 launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
-  local id="" app d list names="" seen=" " app_id rc=0
-  id=$(dir_id "$1") || id=""
+  local app d list names="" seen=" " app_id rc=0
   if [ $# -ge 3 ]; then list=$3; else list=$(all_launchers) || rc=$?; fi
   [ "$rc" -ne 1 ] || return 1
   while IFS= read -r app; do
@@ -164,15 +168,16 @@ launchers_sharing() { # data dir, [a launcher to leave out], [launcher list]
     [ -n "${2:-}" ] && [ "$app" -ef "$2" ] && continue
     # One launcher can be found under two spellings (Spotlight resolves the
     # path); name it once.
-    app_id=$(dir_id "$app") || continue
+    app_id=$(dir_id "$app") || app_id=$app
     case "$seen" in *" $app_id "*) continue ;; esac
     seen="$seen$app_id "
-    d=$(plist_get "$app" "AIdentityDataDir")
+    d=$(plist_get "$app" "AIdentityDataDir") || rc=1
     [ -n "$d" ] || continue
-    [ "$d" = "$1" ] || { [ -n "$id" ] && [ "$(dir_id "$d")" = "$id" ]; } || continue
+    # -ef, not dir_id: it starts no program that could fail to answer.
+    [ "$d" = "$1" ] || [ "$d" -ef "$1" ] || continue
     if [ "${app%/*}" = "$APPS_DIR" ]; then app=$(bundle_name "$app"); else app=$(uiw_tilde "$app"); fi
     names="${names:+$names, }$app"
-  done <<EOF
+  done <<EOF || rc=1
 $list
 EOF
   printf '%s' "$names"
@@ -243,7 +248,7 @@ launcher_findings() { # launcher, launcher list
   [ -x "$app/Contents/MacOS/launcher" ] || printf '%s%sits launcher script is missing\n' "$can" "$tab"
   is_main_launcher "$app" && return 0
   if [ -z "$data" ]; then
-    printf 'warn%sit records no profile folder\n' "$tab"; return 0
+    printf 'warn%sit records no profile folder — add the profile again\n' "$tab"; return 0
   fi
   if ! data_is_ours "$data"; then
     printf 'warn%sits profile folder is outside the aidentity data folder: %s\n' "$tab" "$(uiw_tilde "$data")"; return 0
@@ -391,15 +396,15 @@ cmd_doctor() {
     doctor_rows "$WINDOW_ICON" window_icon_findings fix_window_icon
   fi
 
-  # A launcher in a folder that cannot be read is not seen, so its profile
-  # folder would be counted here as having none.
+  # A launcher that the search missed would have its profile folder counted here
+  # as having none.
   # Spotlight's silence was reported when it was asked.
   local orphans; orphans=$(orphan_dirs "$found")
   [ "$searched" -ne 2 ] || problems=$((problems+1))
   if [ "$searched" -eq 1 ]; then
     info ""
-    printf '  %s!%s A folder in %s could not be read, so profile folders without a launcher are not counted — check the permissions of the folders in it\n' \
-      "$C_YELLOW" "$C_RESET" "$dir"
+    printf '  %s!%s Could not look through every launcher, so profile folders without one are not counted. %s\n' \
+      "$C_YELLOW" "$C_RESET" "$(search_help)"
     problems=$((problems+1))
   elif [ -n "$orphans" ]; then
     info ""

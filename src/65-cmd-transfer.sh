@@ -283,7 +283,7 @@ import_folder_owner() { # launcher name, data dir
       app_id=$(dir_id "$app") || continue
       case "$seen" in *" $app_id "*) continue ;; esac
       seen="$seen$app_id "
-      d=$(plist_get "$app" AIdentityDataDir)
+      d=$(plist_get "$app" AIdentityDataDir) || IMPORT_SEARCH_FAILED=1
       [ -n "$d" ] || continue
       IMPORT_OWNER_APPS[${#IMPORT_OWNER_APPS[@]}]=$app
       IMPORT_OWNER_DIRS[${#IMPORT_OWNER_DIRS[@]}]=$d
