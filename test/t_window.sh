@@ -13,13 +13,6 @@
 # AIDENTITY_TEST_REQUIRE_WINDOW=1 makes the last group fail where it would be
 # skipped. CI sets it, so that a green run always means the window was opened.
 
-# One request, as the window's host sends it. RUN_OUT is its whole answer.
-win() { ai __window "$@"; }
-# One action: `__window do`, with its verb and words.
-act() { ai __window "do" "$@"; }
-# The list, as the window gets it. WIN_STATE is the JSON; wj reads from it.
-state() { ai_stdout __window state "$@"; WIN_STATE=$RUN_OUT; }
-wj() { json_get "$WIN_STATE" "$1" "${2:-}"; }
 # The id the list gives a profile: what an action sends back with its name.
 wid() { wj 'd.profiles.filter(function (p) { return p.name === arg; })[0].id' "$1"; }
 # The first line of an answer to `do` is the command that ran.

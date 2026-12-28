@@ -39,7 +39,11 @@ un_tty() { # typed input
 }
 
 un_prepare
+ai ui --icon
+assert_dir "(the window has an icon)" "$APPS/aidentity.app"
 un_tty 'no\n'
+assert_no_dir "the window's icon goes with the command, unasked" "$APPS/aidentity.app"
+assert_contains "and it says so" "$RUN_OUT" "Removed $APPS/aidentity.app"
 assert_rc "declining exits 0" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "and says nothing was removed" "$RUN_OUT" "Kept. Nothing was removed."
 assert_dir "the launcher stays" "$APPS/Fake Bye.app"
@@ -50,6 +54,20 @@ cp "$REPO_DIR/bin/aidentity" "$UN_BIN/aidentity"
 RUN_OUT=$(HOME="$SANDBOX/tty-home" AIDENTITY_BIN_DIRS="$UN_BIN" PATH="$UN_MDFIND:$PATH" detached "$BASH_BIN" "$REPO_DIR/uninstall.sh" 2>&1 </dev/null); RUN_RC=$?
 assert_rc_nonzero "with no terminal to confirm on, it exits non-zero" "$RUN_RC" "$RUN_OUT"
 assert_dir "and deletes no launcher" "$APPS/Fake Bye.app"
+
+# Another app of that name is not the window's icon. Nor is a symlink to one:
+# removing the link would leave the icon itself.
+make_decoy_app "$APPS/aidentity.app"
+UN_DECOY=$(fingerprint "$APPS/aidentity.app")
+un_tty 'no\n'
+assert_eq "another app called aidentity is left alone" "$UN_DECOY" "$(fingerprint "$APPS/aidentity.app")"
+rm -rf "$APPS/aidentity.app"
+ai ui --icon
+mv "$APPS/aidentity.app" "$SANDBOX/un-icon.app"
+ln -s "$SANDBOX/un-icon.app" "$APPS/aidentity.app"
+un_tty 'no\n'
+assert_file "and so is a symlink to such an icon" "$APPS/aidentity.app/Contents/Info.plist"
+rm -rf "$APPS/aidentity.app" "$SANDBOX/un-icon.app"
 
 # A Trash it cannot write to: the data stays, and the end says so.
 un_prepare
@@ -84,6 +102,16 @@ assert_not_contains "and never that it deleted the data" "$RUN_OUT" "Deleted dat
 assert_contains "and only then says aidentity is gone" "$RUN_OUT" "aidentity is gone"
 assert_file "it never touched this checkout" "$REPO_DIR/bin/aidentity"
 mkdir -p "$DATA"
+
+# Nothing else is there, and the icon cannot be removed: its folders are
+# read-only here. The end must not read as if all went well.
+ai ui --icon
+chmod -R a-w "$APPS/aidentity.app"
+un_tty ''
+chmod -R u+w "$APPS/aidentity.app"
+assert_contains "an icon it cannot remove is reported" "$RUN_OUT" "Could not remove $APPS/aidentity.app"
+assert_contains "and the end says so too" "$RUN_OUT" "some things were left in place"
+rm -rf "$APPS/aidentity.app"
 
 # A Homebrew-managed copy is left for brew, so "gone" would be false.
 mkdir -p "$SB/Cellar/aidentity/1.1.0/bin"

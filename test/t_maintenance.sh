@@ -484,7 +484,7 @@ assert_contains "a 20-digit menu answer is refused, not wrapped around" "$RUN_OU
 assert_dir "the next valid answer is used" "$APPS/Fake Digits.app"
 ai rm "Fake Digits" --purge -y
 
-ai_tty "y\n${IDX}\nDecl One\nn\ny\n${IDX}\nDecl Two\nn\nn\n" setup
+ai_tty "y\n${IDX}\nDecl One\nn\ny\n${IDX}\nDecl Two\nn\nn\nn\n" setup
 assert_rc "setup with two accounts for one app finishes" 0 "$RUN_RC" "$RUN_OUT"
 assert_eq "a declined Main launcher is offered only once" "1" \
   "$(printf '%s\n' "$RUN_OUT" | grep -c "Add a 'Fake Main' launcher")"

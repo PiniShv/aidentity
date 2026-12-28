@@ -7,6 +7,8 @@
 # shows or does, it runs this script again, once for each request, as a hidden
 # command:
 #
+#   aidentity __window ready           whether the window can open here, for its icon (85)
+#   aidentity __window open            become the window's program, for its icon
 #   aidentity __window page            the page to show
 #   aidentity __window state [PART…]   what to draw, as JSON
 #   aidentity __window do VERB WORD…   one action, as the command line runs it
@@ -25,15 +27,23 @@ UIW_PROBLEMS=10   # check and fix: problems are left
 UIW_FIXABLE=11    # check: problems were found, and doctor --fix can mend some
 UIW_ROW=0         # set by uiw_same: where the profile is in launcher_rows' lists
 
-ui_window() {
-  local v session err rc=0
-  # The window runs this file again for each request, so it must be one.
-  [ -n "$SELF_PATH" ] && [ -f "$SELF_PATH" ] \
-    || die "The window needs aidentity installed as a file.
-    Use the menu in this terminal instead:  aidentity ui"
+# Whether this copy of aidentity, on this macOS, can show the window. Says why
+# when it cannot.
+uiw_ready() {
+  local v why=""
   v=$(/usr/bin/sw_vers -productVersion 2>/dev/null) || v=""
-  uiw_macos_ok "$v" || die "The window needs macOS 12.3 or later (this is $v).
-    Use the menu in this terminal instead:  aidentity ui"
+  uiw_macos_ok "$v" || why="The window needs macOS 12.3 or later (this is $v)."
+  # The window runs this file again for each request, so it must be one.
+  [ -n "$SELF_PATH" ] && [ -f "$SELF_PATH" ] || why="The window needs aidentity installed as a file."
+  [ -n "$why" ] || return 0
+  warn "$why
+    Use the menu in the terminal instead:  aidentity ui"
+  return 1
+}
+
+ui_window() {
+  local session err rc=0
+  uiw_ready || return 1
   # A login with no desktop, over SSH say, has no screen to put a window on.
   session=$(/bin/launchctl managername 2>/dev/null) || session=""
   case "$session" in
@@ -67,6 +77,8 @@ cmd_window() {
   local what="${1:-}"
   [ $# -eq 0 ] || shift
   case "$what" in
+    ready) uiw_ready ;;
+    open) exec /usr/bin/osascript - "$BASH" "$SELF_PATH" <<<"$(uiw_host_script)" >/dev/null ;;
     page) uiw_page_html ;;
     state) uiw_state "$@" ;;
     do) uiw_do "$@" ;;

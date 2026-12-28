@@ -385,6 +385,7 @@ cmd_setup() {
   fi
 
   ok "Done — $made profile(s) created."
+  offer_window_icon
   info ""
   info "${C_BOLD}To use them:${C_RESET}"
   info "  1. Open Finder → Go → Home → Applications."

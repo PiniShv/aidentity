@@ -74,18 +74,26 @@ assert_dir "add asks which app when only the name is given" "$APPS/Fake Picked.a
 assert_dir "and then offers the original account as well" "$APPS/Fake Main.app"
 ai rm "Fake Picked" --purge -y; ai rm "Fake Main" -y
 
-ai_tty "y\nabc\n0\n${FAKE_IDX}\nWizard\nn\nn\nn\n" setup
+ai_tty "y\nabc\n0\n${FAKE_IDX}\nWizard\nn\nn\nn\nn\n" setup
 assert_rc "setup finishes after typos at the menu" 0 "$RUN_RC" "$RUN_OUT"
 assert_contains "a typo is answered with a hint" "$RUN_OUT" "Please enter a number"
 assert_dir "the account after the typos is created" "$APPS/Fake Wizard.app"
 assert_contains "setup reports one profile" "$RUN_OUT" "1 profile(s) created"
 assert_no_dir "declining the main launcher builds none" "$APPS/Fake Main.app"
+assert_contains "at the end it offers an icon for the window" "$RUN_OUT" "Add an 'aidentity' icon"
+assert_no_dir "declining it builds none" "$APPS/aidentity.app"
+assert_contains "and says how to get it later" "$RUN_OUT" "aidentity ui --icon"
 
-ai_tty "y\n${FAKE_IDX}\nWizard Two\ny\nn\nn\n" setup
+ai_tty "y\n${FAKE_IDX}\nWizard Two\ny\nn\ny\nn\n" setup
+assert_eq "accepting the offer builds the window's icon" "$AIDENTITY" "$(plist_key "$APPS/aidentity.app" AIdentityWindow)"
 assert_dir "accepting the offer builds a main launcher" "$APPS/Fake Main.app"
 assert_eq "it is marked as a main launcher" "true" "$(plist_key "$APPS/Fake Main.app" AIdentityMain)"
 assert_not_contains "setup never opened a real Finder window" "$RUN_OUT" "Opening"
-for p in "Fake Wizard" "Fake Wizard Two"; do ai rm "$p" --purge -y; done
+ai_tty "y\n${FAKE_IDX}\nWizard Three\nn\nn\n" setup
+assert_dir "a later walkthrough still makes its profile" "$APPS/Fake Wizard Three.app"
+assert_not_contains "and does not offer an icon that is there" "$RUN_OUT" "Add an 'aidentity' icon"
+rm -rf "$APPS/aidentity.app"
+for p in "Fake Wizard" "Fake Wizard Two" "Fake Wizard Three"; do ai rm "$p" --purge -y; done
 ai rm "Fake Main" -y
 
 

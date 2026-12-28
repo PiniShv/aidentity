@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `aidentity ui --icon` makes an app icon that opens the window with a click,
+  without Terminal. The Dock then says `aidentity`, not `osascript`.
+  `aidentity setup` offers the icon at its end. If you move `aidentity`, a click
+  says so, and `aidentity doctor --fix` repairs the icon. The uninstaller
+  removes it.
 - `aidentity add` and the window can make the icon for your original account.
   When `add` asks you questions, it offers that icon after the first profile
   of an app. When it does not, it prints the command. In the window, choose

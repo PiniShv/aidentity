@@ -97,7 +97,9 @@ Read this before deciding whether a finding is a bug.
   that folder, so a profile that was renamed or made again elsewhere is
   refused, not guessed at. Names and command output are shown as text, never
   as markup. aidentity writes no file for the window, and the window ends
-  when you close it, after any action that is still running.
+  when you close it, after any action that is still running. The icon that
+  `aidentity ui --icon` makes runs the same program, from the `aidentity` file
+  it was made with.
 
 ## In scope
 
@@ -116,8 +118,9 @@ Read this before deciding whether a finding is a bug.
   release's published script, replace a file other than the copy you ran,
   downgrade, connect over plain HTTP, or leave a broken file in place.
 - **The removal logic** (`rm`, `--purge`, `prune`, the uninstaller, and the
-  overwrite path in `add`): anything that removes or overwrites a bundle
-  without the `AIdentityProfile` marker key, or moves or deletes a path
+  overwrite path in `add` and `ui --icon`): anything that removes or overwrites
+  a bundle without its marker key (`AIdentityProfile` for a launcher,
+  `AIdentityWindow` for the window's icon), or moves or deletes a path
   outside `$AIDENTITY_DATA_ROOT`. Profile data goes to the Trash; anything
   that moves something else there, or loses data on the way, is in scope.
   Symlink and path-traversal tricks in a profile name are exactly the kind of

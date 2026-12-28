@@ -385,6 +385,11 @@ cmd_doctor() {
     info "${C_BOLD}Profiles${C_RESET}"
     for app in "${launchers[@]}"; do doctor_rows "$app" launcher_findings fix_launcher "$found"; done
   fi
+  if is_window_icon "$WINDOW_ICON"; then
+    info ""
+    info "${C_BOLD}Window icon${C_RESET}"
+    doctor_rows "$WINDOW_ICON" window_icon_findings fix_window_icon
+  fi
 
   # A launcher in a folder that cannot be read is not seen, so its profile
   # folder would be counted here as having none.

@@ -52,7 +52,16 @@ assert_ours() {
     */*.app) ;;
     *) die "Refusing to operate on '$app' — not an .app bundle." ;;
   esac
-  is_our_launcher "$app" || die "Refusing to touch '$app' — it was not created by aidentity."
+  is_our_launcher "$app" || die "Refusing to touch '$app' — $(why_not_a_profile "$app")"
+}
+
+# Why a command that takes a profile leaves this app alone.
+why_not_a_profile() { # app
+  if is_window_icon "$1"; then
+    printf "it opens aidentity's window and is not a profile. To remove it, move it to the Trash."
+  else
+    printf 'it was not created by aidentity.'
+  fi
 }
 
 # Two traps here, both of which produced a wrong answer in testing:

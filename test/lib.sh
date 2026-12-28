@@ -413,6 +413,14 @@ function run(argv) {
 JXA
 }
 
+# One request, as the window's host sends it. RUN_OUT is its whole answer.
+win() { ai __window "$@"; }
+# One action: `__window do`, with its verb and words.
+act() { ai __window "do" "$@"; }
+# The list, as the window gets it. WIN_STATE is the JSON; wj reads from it.
+state() { ai_stdout __window state "$@"; WIN_STATE=$RUN_OUT; }
+wj() { json_get "$WIN_STATE" "$1" "${2:-}"; }
+
 # Structural fingerprint of a directory tree: proves a bundle was not modified.
 fingerprint() {
   [ -d "$1" ] || { printf '<absent>'; return 0; }

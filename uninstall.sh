@@ -10,6 +10,8 @@
 #   1. The aidentity command itself. Removed without asking — that is what you
 #      ran this for. Deleting it does not affect any launcher you already built;
 #      each launcher is a standalone .app that holds no reference to the tool.
+#      The icon that opens aidentity's window (aidentity.app) only runs that
+#      command, so it goes too. It holds no data.
 #
 #   2. Your launchers and their profile data. Offered, never assumed. This is
 #      the part that signs accounts out and takes local app state away, so it
@@ -19,8 +21,9 @@
 #
 # The safety rule is the same one aidentity itself uses: a bundle is only ever
 # deleted if its Info.plist carries the "AIdentityProfile" key, which only
-# aidentity writes. A real app that happens to sit in the same folder — or an
-# app named after one of your profiles — is never touched. Profile data is only
+# aidentity writes, or "AIdentityWindow" for the window's icon. A real app that
+# happens to sit in the same folder — or an app named after one of your
+# profiles — is never touched. Profile data is only
 # moved to the Trash from inside the aidentity data root; a path recorded outside
 # it, or one that walks back out of it with "..", is reported and left alone.
 #
@@ -88,8 +91,9 @@ usage() {
   cat <<EOF
 ${C_BOLD}aidentity uninstaller${C_RESET}
 
-  ./uninstall.sh          Remove the aidentity command, then offer to remove
-                          every launcher and all profile data.
+  ./uninstall.sh          Remove the aidentity command and the icon of its
+                          window, then offer to remove every launcher and all
+                          profile data.
   ./uninstall.sh --help   This text.
 
 Launchers and profile data are never removed without you typing '$CONFIRM_WORD'
@@ -475,6 +479,21 @@ EOF
 
   [ "$removed" -gt 0 ] || [ "$blocked" -gt 0 ] || info "Nothing to remove."
   LEFT_BEHIND=$((LEFT_BEHIND + blocked))
+  info ""
+}
+
+# The icon that 'aidentity ui --icon' makes. Only a bundle with its own key,
+# which only aidentity writes, is removed.
+remove_window_icon() {
+  local app="$APPS_DIR/aidentity.app"
+  [ -d "$app" ] && [ ! -L "$app" ] \
+    && /usr/libexec/PlistBuddy -c "Print :AIdentityWindow" "$app/Contents/Info.plist" >/dev/null 2>&1 || return 0
+  if rm -rf "$app" 2>/dev/null && [ ! -e "$app" ]; then
+    ok "Removed $app, the icon that opened the window"
+  else
+    warn "Could not remove $app — it is still there."
+    LEFT_BEHIND=$((LEFT_BEHIND + 1))
+  fi
   info ""
 }
 
@@ -891,6 +910,7 @@ main() {
   info ""
 
   remove_binary
+  remove_window_icon
 
   # Stopped before the question, as a running profile is: a launcher in a
   # folder that cannot be read, or one that only Spotlight knows, is not
@@ -906,12 +926,15 @@ main() {
     # Nothing to ask about, and "gone" would not be true.
     if [ "${#ELSEWHERE[@]}" -gt 0 ]; then
       show_elsewhere
-      warn "Done, but some things were left in place — see the messages above."
-      return 0
+    else
+      info "No aidentity launchers or profile data found — nothing else to remove."
+      info ""
     fi
-    info "No aidentity launchers or profile data found — nothing else to remove."
-    info ""
-    ok "Done."
+    if [ $((LEFT_BEHIND + ${#ELSEWHERE[@]})) -eq 0 ]; then
+      ok "Done."
+    else
+      warn "Done, but some things were left in place — see the messages above."
+    fi
     return 0
   fi
 

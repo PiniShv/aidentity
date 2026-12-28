@@ -71,7 +71,8 @@ on run argv
 		theApp's setActivationPolicy:0
 	end if
 	-- Ask for the name aidentity in the menu bar. The Dock and the app switcher
-	-- show osascript all the same: they take the name of the program file.
+	-- take the name of the app that macOS started: aidentity when its icon was
+	-- clicked, and osascript when the window was opened from a terminal.
 	current application's NSProcessInfo's processInfo()'s setProcessName:"aidentity"
 	theApp's setDelegate:me
 	theApp's setMainMenu:(my menuBar())
