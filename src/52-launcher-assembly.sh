@@ -3,10 +3,10 @@
 # Move a finished bundle into place. The old one is set aside, not deleted, and
 # put back if the new one cannot be moved in. Both moves are renames inside one
 # directory, so nothing is copied and nothing is half-written.
-_swap_in() { # new bundle, destination, staging dir
+_swap_in() { # new bundle, destination, staging dir, the check that says an app there is ours
   if [ -e "$2" ]; then
     # Asked again: building took a moment, and something else may be there now.
-    if [ -L "$2" ] || ! is_our_launcher "$2"; then
+    if [ -L "$2" ] || ! "$4" "$2"; then
       warn "Refusing to replace '$(uiw_tilde "$2")' — it was not created by aidentity."
       return 1
     fi
@@ -34,6 +34,41 @@ _swap_in() { # new bundle, destination, staging dir
     mv "$1" "$2" 2>/dev/null || { warn "Could not create $(uiw_tilde "$2")"; return 1; }
   fi
   return 0
+}
+
+# Put an app that aidentity builds in its place, whole or not at all: written in
+# a staging directory beside that place, checked, signed, then swapped in. On
+# any failure it warns and returns non-zero, and what was there stays.
+_put_app() { # destination, the check that says an app there is ours, the function that writes one, its words after the path
+  local dst="$1" ours="$2" write="$3" new rc
+  shift 3
+  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $(uiw_tilde "$APPS_DIR")"; return 1; }
+  BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
+    || { BUILD_STAGE=""; warn "Could not write to $(uiw_tilde "$APPS_DIR")"; return 1; }
+  new="$BUILD_STAGE/${dst##*/}"
+  # Once the renamed launcher is in place, a rename has to finish: stopped then, it
+  # would move the data back and leave that launcher without it.
+  "$write" "$new" "$@" && _check_and_sign "$new" \
+    && { [ -z "${renaming:-}" ] || trap '' INT TERM HUP; } \
+    && _swap_in "$new" "$dst" "$BUILD_STAGE" "$ours"
+  rc=$?
+  _cleanup_stage
+  return "$rc"
+}
+
+_check_and_sign() { # app
+  # Never ship this. A bundle whose plist cannot be parsed is invisible to
+  # is_our_launcher, which made it unremovable by rm and un-overwritable by add.
+  if ! plutil -lint "$1/Contents/Info.plist" >/dev/null 2>&1; then
+    warn "Generated a malformed Info.plist for '$(bundle_name "$1")' — nothing was changed."
+    return 1
+  fi
+  # Ad-hoc sign so the bundle is internally consistent. Not required to launch a
+  # locally-built app, so a missing toolchain is a note, not an error.
+  if command -v codesign >/dev/null 2>&1 && xcode-select -p >/dev/null 2>&1; then
+    codesign --force --sign - "$1" >/dev/null 2>&1 \
+      || warn "Could not sign $(basename "$1"). It will still launch."
+  fi
 }
 
 # The script inside a launcher, on standard output: a plain shell script in a
@@ -175,14 +210,6 @@ _assemble_launcher() { # out, src_app, profile, data_dir, label, letter, hex, ki
 </plist>
 PLIST
 
-  # Never ship this. A bundle whose plist cannot be parsed is invisible to
-  # is_our_launcher, which made it unremovable by rm and un-overwritable by add.
-  # The staging directory is discarded, so nothing on disk changes.
-  if ! plutil -lint "$dst/Contents/Info.plist" >/dev/null 2>&1; then
-    warn "Generated a malformed Info.plist for '$label' — nothing was changed."
-    return 1
-  fi
-
   # An empty letter means the user asked for the app's own icon, untouched.
   local have_icon=1
   if [ -z "$letter" ]; then
@@ -202,12 +229,6 @@ PLIST
     warn "$(bundle_name "$src_app") has no icon to copy; the launcher uses the default one."
   fi
 
-  # Ad-hoc sign so the bundle is internally consistent. Not required to launch a
-  # locally-built app, so a missing toolchain is a note, not an error.
-  if command -v codesign >/dev/null 2>&1 && xcode-select -p >/dev/null 2>&1; then
-    codesign --force --sign - "$dst" >/dev/null 2>&1 \
-      || warn "Could not sign $label.app. It will still launch."
-  fi
   # A proxy setting can carry a password: a launcher with settings is readable
   # by its owner only.
   if [ -n "$extras" ]; then

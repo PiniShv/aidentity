@@ -353,7 +353,7 @@ trap '_on_exit; exit 129' HUP
 build_launcher() {
   local src_app="$1" profile="$2" data_dir="$3" label="$4" letter="$5" hex="$6" kind="${7:-}"
   local extras="${8:-}"
-  local dst="$APPS_DIR/$label.app" rc
+  local dst="$APPS_DIR/$label.app"
 
   # Never build through a symlink. The swap below replaces the link itself, so
   # the launcher it leads to stayed too, and both used one profile folder.
@@ -383,7 +383,6 @@ build_launcher() {
   # line, a launcher's own Info.plist, or a restore record someone could edit.
   validate_extras "$extras" "$src_app" "$kind" || return 1
 
-  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $(uiw_tilde "$APPS_DIR")"; return 1; }
   if [ "$kind" != "main" ]; then
     # Owner-only, like the directories the apps create for themselves. Only
     # directories made here are affected; an existing root keeps its mode.
@@ -391,29 +390,23 @@ build_launcher() {
       || { warn "Could not create $(uiw_tilde "$data_dir")"; return 1; }
   fi
 
-  BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
-    || { BUILD_STAGE=""; warn "Could not write to $(uiw_tilde "$APPS_DIR")"; return 1; }
-
-  # Once the renamed launcher is in place, a rename has to finish: stopped then, it
-  # would move the data back and leave that launcher without it.
-  _assemble_launcher "$BUILD_STAGE/$label.app" "$src_app" "$profile" "$data_dir" \
-      "$label" "$letter" "$hex" "$kind" "$extras" \
-    && { [ -z "${renaming:-}" ] || trap '' INT TERM HUP; } \
-    && _swap_in "$BUILD_STAGE/$label.app" "$dst" "$BUILD_STAGE"
-  rc=$?
-  _cleanup_stage
-  [ "$rc" -eq 0 ] || return 1
+  _put_app "$dst" is_our_launcher _assemble_launcher "$src_app" "$profile" "$data_dir" \
+    "$label" "$letter" "$hex" "$kind" "$extras" || return 1
 
   if [ "$kind" != "main" ]; then
     write_restore_record "$data_dir" "$profile" "$src_app" "$letter" "$hex" "$extras" \
       || warn "Could not write the restore record in $(uiw_tilde "$data_dir"). The launcher works; 'aidentity restore' will not know this profile."
   fi
 
-  # Nudge Launch Services so the icon and name appear immediately. The launcher
-  # works without it.
+  _nudge_launch_services "$dst"
+}
+
+# So that the name and icon of a new app appear immediately. The app works
+# without it.
+_nudge_launch_services() { # app
   local lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-  [ ! -x "$lsreg" ] || ( within 2 "$lsreg" -f "$dst" ) >/dev/null
-  touch "$dst"
+  [ ! -x "$lsreg" ] || ( within 2 "$lsreg" -f "$1" ) >/dev/null
+  touch "$1"
   return 0
 }
 
