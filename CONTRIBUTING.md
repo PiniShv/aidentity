@@ -39,6 +39,7 @@ make build    # after every change in src/
 | `82-ui-window.sh` | the window: the hidden `__window` command it runs for its list and for each action |
 | `83-ui-window-host.sh` | the window: the `osascript` program that draws it |
 | `84-ui-window-page.sh` | the window: the page it shows |
+| `85-ui-window-icon.sh` | the window: the app icon that opens it |
 | `90-command-table.sh` | the table every command is listed in |
 | `91-command-help.sh` | help text |
 | `92-completion.sh` | shell completion |
@@ -92,6 +93,7 @@ make test AREA=ui                     # the same, through make
 | `transfer` | `export` and `import`: the file's contents, a round trip, and every refusal of a file or an entry |
 | `ui` | the menu |
 | `window` | `ui --window`: its list and each action as the window asks for them, what is refused, and the real window, kept off the screen |
+| `icon` | `ui --icon`: the icon it makes, what leaves it alone, a click on it, and its repair |
 | `launcher` | the generated launcher's sign-in guard |
 | `install` | `install.sh`, `make formula` and `make release` input checks |
 | `release` | release notes, the release check, the build from `src/` |
@@ -126,9 +128,10 @@ installs fish; zsh comes with macOS. The last group of the `window` area opens
 the real window, kept off the screen, and needs a desktop session: in an SSH
 login it is skipped, with a note. CI sets `AIDENTITY_TEST_REQUIRE_WINDOW=1`,
 which turns that skip into a failure, so a green run always opened the window.
-CI also runs the `window` area alone on macOS 15, on Apple silicon and on
-Intel, because the parts of macOS that draw the window can differ between
-versions and processors.
+With it, the `icon` area also clicks the icon through macOS, which shows the
+window for a moment. CI also runs the `window` and `icon` areas alone on macOS
+15, on Apple silicon and on Intel, because the parts of macOS that draw the
+window can differ between versions and processors.
 
 No test can look at a screen. Before a release that changes the window, open
 it once with `aidentity ui --window`, against throwaway folders as shown
@@ -142,7 +145,11 @@ below, and check by hand:
 - VoiceOver reads a card, a dialog, a result and an error;
 - Cmd-plus, Cmd-=, Cmd-minus and Cmd-0 change the text size;
 - closing the window, and Cmd-Q, while a slow action runs: the action finishes;
-- light and dark mode, a narrow window and a long profile name.
+- light and dark mode, a narrow window and a long profile name;
+- the icon from `aidentity ui --icon`: a click opens the window, the Dock and
+  the app switcher show the name and picture of aidentity, a second click
+  brings the same window to the front, and after you move the `aidentity` file
+  a click shows a message.
 
 You can drive the script the same way by hand:
 
@@ -193,7 +200,11 @@ back regardless of what else it does.
    path that deletes, overwrites or rewrites an `.app` must check it first:
    through `assert_ours()` where failing means exit, or inline (as
    `build_launcher` does) where the caller has a recovery path. Do not add a
-   "force" flag that skips it.
+   "force" flag that skips it. The icon that opens the window is the one other
+   app aidentity builds. It is not a launcher, so it has its own key,
+   `AIdentityWindow`, and `is_window_icon()` is its gate. Both go into the
+   launcher folder through `_put_app()`, which asks the gate again right before
+   it swaps the new app in.
 
 2. **Never remove profile data outside the data root, or while a profile
    runs.** `rm --purge`, `prune` and `uninstall.sh` never delete profile data:

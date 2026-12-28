@@ -61,6 +61,7 @@ Not sure what to type? [Build your recipe](https://aidentity.pinishv.com/recipes
 | Add another account, in this app or another one | [`aidentity add`](#aidentity-add) |
 | Use a menu instead of typing commands | [`aidentity ui`](#aidentity-ui) |
 | Use a window instead of the terminal | [`aidentity ui --window`](#aidentity-ui---window) |
+| Open that window with a click, without Terminal | [`aidentity ui --icon`](#aidentity-ui---icon) |
 | Open my original account while another one runs | [Opening your original account](#opening-your-original-account-while-a-profile-runs) |
 | Tell the running windows apart | [The rough edge: Dock tiles](#the-rough-edge-dock-tiles-show-the-original-app) |
 | Quit one account and leave the others open | [`aidentity quit`](#aidentity-quit) |
@@ -278,6 +279,7 @@ By default, each launcher shows the app's own icon with a coloured circle and on
 | One launcher per profile | Builds a small app in `~/Applications`, for example `Claude Work.app`. It holds a script, an `Info.plist` with an `AIdentityProfile` marker, and an icon. It tells macOS about the new app so the icon shows at once. | `aidentity rm "Claude Work"` |
 | One data folder per profile | Makes a folder under `~/Library/Application Support/aidentity/profiles/` that only you can open. The app keeps that account's sign-in there. `aidentity` adds one small restore record. | `aidentity rm "Claude Work" --purge`, or `aidentity prune`. Both move the folder to the Trash. |
 | The Trash | `rm --purge`, `prune` and the uninstaller move a profile's data folder into the Trash, with a plain rename. They never empty the Trash, and never delete anything from it. | Move the folder back, then run `aidentity restore` (or `aidentity add`). [How](#data-in-the-trash) |
+| An icon for the window, if you want one | [`aidentity ui --icon`](#aidentity-ui---icon), or a yes at the end of `setup`, builds one more small app in `~/Applications`: `aidentity.app`. It holds a script, an `Info.plist` with an `AIdentityWindow` marker, and an icon. It holds no data. | Move it to the Trash. |
 | A running app | `aidentity quit` asks one profile's copy of the app to quit, the way the app's Quit menu item does. It acts only on a copy that macOS knows as an app, and only on your own processes. It never stops a command-line tool. | Open the profile again. |
 | A file for `import` | `aidentity import` reads the file you name and builds launchers from it, like `add`. It never changes a launcher that exists. | `aidentity rm "Claude Work"` for each one |
 | Two WebKit folders, for `ui --window` | `aidentity` writes no file for the window, and the page in it keeps no data of its own. macOS may keep WebKit's own housekeeping files for the program that draws the window, in two folders named `com.apple.osascript`: one in `~/Library/WebKit` and one in `~/Library/Caches`. | Delete the two folders. |
@@ -441,7 +443,7 @@ Type `aidentity` and a command. Put a name that has a space in quotes, like `"Cl
 | Command | Also spelled | What it does |
 |---|---|---|
 | [`setup`](#aidentity-setup) | `init`, `wizard` | Guided walkthrough. Start here. |
-| [`ui [--window]`](#aidentity-ui) | | A menu in your terminal: open, quit, add, rename, recolour or remove profiles with one key. `--window` shows a window instead. |
+| [`ui [--window]`](#aidentity-ui) | | A menu in your terminal: open, quit, add, rename, recolour or remove profiles with one key. `--window` shows a window instead, and `--icon` makes an app icon that opens it. |
 | [`add [app]`](#aidentity-add) | | Create one profile directly. |
 | [`list`](#aidentity-list) | `ls` | Show every profile and whether it is running. `--json` prints it for scripts. |
 | [`open NAME`](#aidentity-open) | | Open a profile from Terminal. |
@@ -477,7 +479,7 @@ It asks, in this order:
 5. After your first profile in an app: whether to add a `Main` launcher for your original account.
 6. Whether to set up another account.
 
-At the end it offers to open `~/Applications`, so you can drag the new icons to your Dock. If one profile fails, the walkthrough says so and continues.
+At the end it offers [an icon that opens aidentity's window](#aidentity-ui---icon), if you do not have it yet. Then it offers to open `~/Applications`, so you can drag the new icons to your Dock. If one profile fails, the walkthrough says so and continues.
 
 It needs a terminal. In a script, use `add` with its options instead.
 
@@ -519,7 +521,7 @@ Each row is one launcher, the same ones `aidentity list` shows, with the same st
 
 - **The keys run the normal commands.** The menu has no rules of its own, so every check is the one the command has. For example, a running profile cannot be renamed or removed. Questions and messages look as they do on the command line. Except for Enter and `s`, the menu steps aside while the command runs, asks you to press a key, and then draws itself again. When a command fails, its message shows in red, not green. A message of more than one line gets the normal screen.
 - **A Main launcher** (your original account) can be removed with `d` then `k`. `p` only tells you that `aidentity` never deletes the app's own data.
-- **It needs a terminal.** Both input and output must be a terminal, and it must be able to move the cursor. If not, `aidentity ui` changes nothing and exits with an error. In a script, use [`list --json`](#for-scripts-list---json). It takes no options other than `--window` and `--help`. [`--window`](#aidentity-ui---window) needs no terminal.
+- **It needs a terminal.** Both input and output must be a terminal, and it must be able to move the cursor. If not, `aidentity ui` changes nothing and exits with an error. In a script, use [`list --json`](#for-scripts-list---json). It takes no options other than `--window`, `--icon` and `--help`. [`--window`](#aidentity-ui---window) and [`--icon`](#aidentity-ui---icon) need no terminal.
 - **`aidentity` on its own still shows the help.** It does not open the menu.
 - **It leaves your terminal as it found it.** The menu draws on a separate screen, like the one `less` uses, so your scrollback stays as it was. Quit with `q`. Ctrl-C and closing the window also put the terminal back. While a command waits for an answer, Ctrl-C only cancels that command and returns to the menu. Ctrl-Z puts the menu aside like any program, and `fg` brings it back and draws it again. Only a forced stop (`kill -9`) can leave the terminal in the menu's state; `reset` fixes that.
 - **Limits.** The menu manages launchers only, like `list`. It does not show data folders or launch settings, and it has no keys for `rebuild`, `restore`, `prune`, `export`, `import` or `set --arg`. Use the commands for those. `s` has no way to force an app to quit: if the app is still running after 10 seconds, the menu says so, and you look at its window. There is no mouse support. Esc takes about a second to register, because an arrow key starts with the same key code. `q` is instant. A narrow window gets a shorter layout, and colour is off when `NO_COLOR` is set.
@@ -542,10 +544,26 @@ Each profile is a card with its launcher's icon, its name and whether it is runn
 - **Names that start with a hyphen** cannot be passed to the commands safely. Their cards say so, and their buttons are turned off. In the terminal, `./` before the name works with every command, for example `aidentity open "./-Odd Work"`.
 - **Removed profiles are not listed if a launcher folder could not be read.** The window then says so, because a profile in the list might still have a launcher. Check the permissions of the folders in `~/Applications`, then choose **Refresh**.
 - **It needs macOS 12.3 or later and a desktop you are logged in to.** It is tested on macOS 15 and later; on macOS 12.3 to 14 it has not been tried. It does not work in an SSH session. If the window cannot open, `aidentity` says why, and you can use `aidentity ui` instead. While the window is open, the terminal waits for it.
-- **In the Dock it is called `osascript`.** That is the program of macOS that draws the window, so the Dock and the app switcher show its name and a plain icon while the window is open.
+- **In the Dock it is called `osascript`** when you open it from a terminal. That is the program of macOS that draws the window, so the Dock and the app switcher show its name and a plain icon. When you open the window with [its own icon](#aidentity-ui---icon), they show the name and the icon of `aidentity`.
 - **Keys.** Tab and Shift-Tab move through the buttons and fields. In a dialog, Return in a text field confirms, and Esc cancels as long as the action has not started. Cmd-W and Cmd-Q close the window.
 - **Text size.** Cmd-plus (or Cmd-=) and Cmd-minus make everything in the window larger or smaller, and Cmd-0 puts it back.
 - **Limits.** The window does what the menu does, and restore. It has no buttons for launch settings (`set --arg`, `--env`), `rebuild`, `prune`, `export` or `import`. Use the commands for those.
+
+#### `aidentity ui --icon`
+
+An icon that opens the window with a click, without Terminal.
+
+```bash
+aidentity ui --icon
+```
+
+This builds a small app, `~/Applications/aidentity.app`. Drag it onto your Dock. At the end of `aidentity setup` you can say yes to the same icon.
+
+- **It is not a profile.** `list`, `export`, `prune` and the window leave it out, and `rm`, `rename` and `set` refuse it. To remove it, move it to the Trash.
+- **It runs the `aidentity` file you made it with.** `aidentity update` and `brew upgrade` keep it in the same place, so the icon opens the new version. If the file is gone, because you moved it or installed `aidentity` in another way, a click shows a message. Run `aidentity doctor --fix` then, and the icon works again.
+- **It opens the same folders.** If `AIDENTITY_APPS_DIR`, `AIDENTITY_DATA_ROOT` or `AIDENTITY_APP_DIRS` is set when you make the icon, the window it opens uses those folders too.
+- **If the window cannot open, a message says why.** That is so when `aidentity` is gone, when it is too old, and when the window's program ends with an error. If macOS itself stops that program, there is no message.
+- **Leave it in that folder.** `doctor` and the uninstaller look for it only there.
 
 ### `aidentity add`
 
@@ -893,7 +911,7 @@ aidentity doctor
 
 The output names every profile. Before you paste it into a public issue, change any name you want to keep private. Up to version 1.7.1 it also shows your Mac user name, inside folder paths.
 
-At the top it shows your macOS version, the `aidentity` version and the bash version. It shows whether the launcher folder can be written to. The `codesign` row shows whether the Xcode Command Line Tools are installed. It also counts the compatible apps and the profiles. Then it prints a tick for each healthy profile and one line for each problem. It reports:
+At the top it shows your macOS version, the `aidentity` version and the bash version. It shows whether the launcher folder can be written to. The `codesign` row shows whether the Xcode Command Line Tools are installed. It also counts the compatible apps and the profiles. Then it prints a tick for each healthy profile and one line for each problem. If you have [the window's icon](#aidentity-ui---icon), it checks that too, under **Window icon**. It reports:
 
 - a launcher whose script this version would write differently, or one with its script or restore record missing
 - an app that moved, is gone, or no longer looks like Chromium or Electron
@@ -908,7 +926,7 @@ The last line counts the problems, and says how many `--fix` can repair.
 aidentity doctor --fix
 ```
 
-`--fix` repairs what needs no decision from you. It rebuilds out-of-date launchers, which also writes missing restore records. It makes data folders readable by you only. It never reads or changes the account data inside a folder. Problems that need your decision stay on the list, such as a deleted app.
+`--fix` repairs what needs no decision from you. It rebuilds out-of-date launchers, which also writes missing restore records, and the window's icon. It makes data folders readable by you only. It never reads or changes the account data inside a folder. Problems that need your decision stay on the list, such as a deleted app.
 
 `doctor` always exits with success, so a script can read its report. `doctor --fix` exits with an error if something it tried to fix could not be fixed.
 
@@ -1186,7 +1204,7 @@ bash uninstall.sh
 
 What it does:
 
-1. **Removes the command, without asking.** It looks in the usual install folders and wherever your `PATH` finds it. It leaves a Homebrew install and a repository checkout alone, and tells you so. If it cannot delete the file, it prints a `sudo rm -f` line for you to run. It never runs `sudo` itself.
+1. **Removes the command, without asking.** It looks in the usual install folders and wherever your `PATH` finds it. It leaves a Homebrew install and a repository checkout alone, and tells you so. If it cannot delete the file, it prints a `sudo rm -f` line for you to run. It never runs `sudo` itself. It also removes [the window's icon](#aidentity-ui---icon), even when it leaves the command in place.
 2. **Lists everything else, with sizes.** That means every launcher that carries the marker, and every profile's data folder, including data that no launcher points at any more.
 3. **Stops if any listed profile is running.** The command is already gone by then, so quit that app yourself, for example with **Cmd + Q** in its window. Then run the script again.
 4. **Removes only after you type `delete`.** It deletes the launchers and moves the profile data to the Trash. Any other answer keeps your launchers and data. They keep working without the command.
@@ -1229,6 +1247,8 @@ Do these steps in order, one block at a time. Quit every profile first.
    ```bash
    rm -f "$(command -v aidentity)"
    ```
+
+   If you made [the window's icon](#aidentity-ui---icon), move `~/Applications/aidentity.app` to the Trash. Without the command it opens nothing.
 
 5. Remove the empty data folders. `rmdir` deletes a folder only if it is empty, so it stops if anything is left in it:
 

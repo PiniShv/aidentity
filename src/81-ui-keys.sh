@@ -361,13 +361,14 @@ ui_loop() {
 }
 
 cmd_ui() {
-  # The window needs no terminal, so it goes before the terminal checks.
-  if [ "${1:-}" = --window ]; then
-    [ $# -eq 1 ] || die "Unexpected argument: $2  (ui --window takes nothing else)"
-    ui_window
-    return
-  fi
-  [ $# -eq 0 ] || die "Unexpected argument: $1  (ui takes no arguments other than --window)"
+  # The window and its icon need no terminal, so they go before its checks.
+  case "${1:-}" in
+    --window|--icon)
+      [ $# -eq 1 ] || die "Unexpected argument: $2  (ui $1 takes nothing else)"
+      "ui_${1#--}"
+      return ;;
+  esac
+  [ $# -eq 0 ] || die "Unexpected argument: $1  (ui takes no arguments other than --window and --icon)"
   if [ ! -t 0 ] || [ ! -t 1 ]; then
     die "aidentity ui needs a terminal. In a script, use: aidentity list --json"
   fi

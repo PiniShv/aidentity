@@ -14,7 +14,7 @@
 # added here reaches all of them. The command runs as the function cmd_ and its
 # name, without the __: cmd_add, cmd_overview.
 COMMANDS='setup|init wizard|-||Guided walkthrough that sets up accounts (start here)
-ui||-|--window|Full-screen menu over your profiles, or a window with --window
+ui||-|--window --icon|Full-screen menu over your profiles, or a window with --window
 add||apps|--profile/-p= --badge/-b= --color/--colour/-c= --no-badge --seed --main --arg= --env= --own-extensions|Create a profile for an app
 list|ls|-|--json|Show every profile and what is running
 open||launchers||Open a profile

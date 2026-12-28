@@ -11,6 +11,7 @@
 #   aidentity list
 #   aidentity ui                  # full-screen menu
 #   aidentity ui --window         # the same, in a window
+#   aidentity ui --icon           # an app icon that opens that window
 #   aidentity rm "Claude Work" --purge
 #   aidentity update --check
 #
@@ -57,6 +58,7 @@ AIDENTITY_VERSION="1.7.1"
 # Every launcher we build carries this key in its Info.plist. It is the ONLY way
 # we recognise our own bundles, and nothing is ever deleted without it. That makes
 # `rm` safe even if a profile is named after an app you already have installed.
+# The icon that opens the window is no launcher and has its own: is_window_icon.
 MARKER_KEY="AIdentityProfile"
 
 APPS_DIR="${AIDENTITY_APPS_DIR:-$HOME/Applications}"

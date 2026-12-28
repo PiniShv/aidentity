@@ -11,6 +11,7 @@
 #   aidentity list
 #   aidentity ui                  # full-screen menu
 #   aidentity ui --window         # the same, in a window
+#   aidentity ui --icon           # an app icon that opens that window
 #   aidentity rm "Claude Work" --purge
 #   aidentity update --check
 #
@@ -57,6 +58,7 @@ AIDENTITY_VERSION="1.7.1"
 # Every launcher we build carries this key in its Info.plist. It is the ONLY way
 # we recognise our own bundles, and nothing is ever deleted without it. That makes
 # `rm` safe even if a profile is named after an app you already have installed.
+# The icon that opens the window is no launcher and has its own: is_window_icon.
 MARKER_KEY="AIdentityProfile"
 
 APPS_DIR="${AIDENTITY_APPS_DIR:-$HOME/Applications}"
@@ -649,7 +651,16 @@ assert_ours() {
     */*.app) ;;
     *) die "Refusing to operate on '$app' — not an .app bundle." ;;
   esac
-  is_our_launcher "$app" || die "Refusing to touch '$app' — it was not created by aidentity."
+  is_our_launcher "$app" || die "Refusing to touch '$app' — $(why_not_a_profile "$app")"
+}
+
+# Why a command that takes a profile leaves this app alone.
+why_not_a_profile() { # app
+  if is_window_icon "$1"; then
+    printf "it opens aidentity's window and is not a profile. To remove it, move it to the Trash."
+  else
+    printf 'it was not created by aidentity.'
+  fi
 }
 
 # Two traps here, both of which produced a wrong answer in testing:
@@ -2350,6 +2361,11 @@ cmd_doctor() {
     info "${C_BOLD}Profiles${C_RESET}"
     for app in "${launchers[@]}"; do doctor_rows "$app" launcher_findings fix_launcher "$found"; done
   fi
+  if is_window_icon "$WINDOW_ICON"; then
+    info ""
+    info "${C_BOLD}Window icon${C_RESET}"
+    doctor_rows "$WINDOW_ICON" window_icon_findings fix_window_icon
+  fi
 
   # A launcher in a folder that cannot be read is not seen, so its profile
   # folder would be counted here as having none.
@@ -2770,6 +2786,7 @@ cmd_setup() {
   fi
 
   ok "Done — $made profile(s) created."
+  offer_window_icon
   info ""
   info "${C_BOLD}To use them:${C_RESET}"
   info "  1. Open Finder → Go → Home → Applications."
@@ -2822,7 +2839,7 @@ launcher_for() {
     return 1
   fi
   if ! is_our_launcher "$app"; then
-    warn "'$want' was not created by aidentity — refusing to touch it."
+    warn "Refusing to touch '$want' — $(why_not_a_profile "$app")"
     return 1
   fi
   # The real bundle, by name, ignoring case. Not by -ef: a symlink pointing
@@ -5516,13 +5533,14 @@ ui_loop() {
 }
 
 cmd_ui() {
-  # The window needs no terminal, so it goes before the terminal checks.
-  if [ "${1:-}" = --window ]; then
-    [ $# -eq 1 ] || die "Unexpected argument: $2  (ui --window takes nothing else)"
-    ui_window
-    return
-  fi
-  [ $# -eq 0 ] || die "Unexpected argument: $1  (ui takes no arguments other than --window)"
+  # The window and its icon need no terminal, so they go before its checks.
+  case "${1:-}" in
+    --window|--icon)
+      [ $# -eq 1 ] || die "Unexpected argument: $2  (ui $1 takes nothing else)"
+      "ui_${1#--}"
+      return ;;
+  esac
+  [ $# -eq 0 ] || die "Unexpected argument: $1  (ui takes no arguments other than --window and --icon)"
   if [ ! -t 0 ] || [ ! -t 1 ]; then
     die "aidentity ui needs a terminal. In a script, use: aidentity list --json"
   fi
@@ -5576,6 +5594,8 @@ cmd_ui() {
 # shows or does, it runs this script again, once for each request, as a hidden
 # command:
 #
+#   aidentity __window ready           whether the window can open here, for its icon (85)
+#   aidentity __window open            become the window's program, for its icon
 #   aidentity __window page            the page to show
 #   aidentity __window state [PART…]   what to draw, as JSON
 #   aidentity __window do VERB WORD…   one action, as the command line runs it
@@ -5594,15 +5614,23 @@ UIW_PROBLEMS=10   # check and fix: problems are left
 UIW_FIXABLE=11    # check: problems were found, and doctor --fix can mend some
 UIW_ROW=0         # set by uiw_same: where the profile is in launcher_rows' lists
 
-ui_window() {
-  local v session err rc=0
-  # The window runs this file again for each request, so it must be one.
-  [ -n "$SELF_PATH" ] && [ -f "$SELF_PATH" ] \
-    || die "The window needs aidentity installed as a file.
-    Use the menu in this terminal instead:  aidentity ui"
+# Whether this copy of aidentity, on this macOS, can show the window. Says why
+# when it cannot.
+uiw_ready() {
+  local v why=""
   v=$(/usr/bin/sw_vers -productVersion 2>/dev/null) || v=""
-  uiw_macos_ok "$v" || die "The window needs macOS 12.3 or later (this is $v).
-    Use the menu in this terminal instead:  aidentity ui"
+  uiw_macos_ok "$v" || why="The window needs macOS 12.3 or later (this is $v)."
+  # The window runs this file again for each request, so it must be one.
+  [ -n "$SELF_PATH" ] && [ -f "$SELF_PATH" ] || why="The window needs aidentity installed as a file."
+  [ -n "$why" ] || return 0
+  warn "$why
+    Use the menu in the terminal instead:  aidentity ui"
+  return 1
+}
+
+ui_window() {
+  local session err rc=0
+  uiw_ready || return 1
   # A login with no desktop, over SSH say, has no screen to put a window on.
   session=$(/bin/launchctl managername 2>/dev/null) || session=""
   case "$session" in
@@ -5636,6 +5664,8 @@ cmd_window() {
   local what="${1:-}"
   [ $# -eq 0 ] || shift
   case "$what" in
+    ready) uiw_ready ;;
+    open) exec /usr/bin/osascript - "$BASH" "$SELF_PATH" <<<"$(uiw_host_script)" >/dev/null ;;
     page) uiw_page_html ;;
     state) uiw_state "$@" ;;
     do) uiw_do "$@" ;;
@@ -5967,7 +5997,8 @@ on run argv
 		theApp's setActivationPolicy:0
 	end if
 	-- Ask for the name aidentity in the menu bar. The Dock and the app switcher
-	-- show osascript all the same: they take the name of the program file.
+	-- take the name of the app that macOS started: aidentity when its icon was
+	-- clicked, and osascript when the window was opened from a terminal.
 	current application's NSProcessInfo's processInfo()'s setProcessName:"aidentity"
 	theApp's setDelegate:me
 	theApp's setMainMenu:(my menuBar())
@@ -7113,6 +7144,209 @@ input[type=text], select {
 HTML
 }
 
+# ------------------------------------------------------------- ui: window icon --
+#
+# `aidentity ui --icon`: an app named aidentity in the launcher folder. A click
+# on it opens the window, with no terminal.
+#
+# It is not a profile. It does not carry the launchers' marker, so list,
+# export, prune and the window never count it. Its own marker, AIdentityWindow,
+# holds the aidentity file it runs, and nothing without that key is replaced.
+#
+# Its script is the same in every icon, and reads what to run from the
+# Info.plist beside it. It becomes that aidentity, which becomes osascript, all
+# in one process. macOS started that process as the app aidentity, so the Dock
+# and the app switcher show this name and picture, not osascript's.
+WINDOW_ICON="$APPS_DIR/aidentity.app"
+
+is_window_icon() {
+  [ -d "$1" ] || return 1
+  /usr/libexec/PlistBuddy -c "Print :AIdentityWindow" "$1/Contents/Info.plist" >/dev/null 2>&1
+}
+
+# The folders set in this shell, as launch settings (see 51). A click knows
+# nothing of the shell the icon was made in, and would open the usual folders.
+window_icon_settings() {
+  [ -z "${AIDENTITY_APPS_DIR:-}" ] || printf 'env%sAIDENTITY_APPS_DIR=%s\n' "$TAB" "$APPS_DIR"
+  [ -z "${AIDENTITY_DATA_ROOT:-}" ] || printf 'env%sAIDENTITY_DATA_ROOT=%s\n' "$TAB" "$DATA_ROOT"
+  [ -z "${AIDENTITY_APP_DIRS:-}" ] || printf 'env%sAIDENTITY_APP_DIRS=%s\n' "$TAB" "$AIDENTITY_APP_DIRS"
+}
+
+window_icon_script() {
+  cat <<'OPEN'
+#!/bin/bash
+# Made by aidentity. Safe to delete.
+recorded() { /usr/libexec/PlistBuddy -c "Print :$1" "${0%/MacOS/*}/Info.plist" 2>/dev/null; }
+# There is no terminal to write to: without this, a click that fails shows nothing.
+tell() {
+  /usr/bin/osascript - "$1" >/dev/null 2>&1 <<'OSA'
+on run argv
+	display dialog (item 1 of argv) buttons {"OK"} default button "OK" with title "aidentity" with icon caution
+end run
+OSA
+  exit 1
+}
+failed="The window did not open, or it closed because of an error. You can use the menu in Terminal instead:
+aidentity ui
+"
+i=0
+while v=$(recorded "AIdentityEnv:$i"); do export "$v"; i=$((i + 1)); done
+cli=$(recorded AIdentityWindow)
+[ -f "$cli" ] || tell "The window cannot open: aidentity is not here any more.
+$cli
+
+If you moved it or installed it again, run this in Terminal, and this icon works again:
+aidentity doctor --fix
+
+If you removed aidentity, move this icon to the Trash."
+why=$(/bin/bash "$cli" __window ready 2>&1) || tell "$failed
+$why"
+# The part in >( ) stays behind and speaks up if osascript ends with an error.
+# shortcut: an osascript that is killed or crashes writes no error, so nothing is
+# said. Without exec its exit status would tell, but then a second click does not
+# find the open window.
+exec /bin/bash "$cli" __window open \
+  2> >(why=$(/usr/bin/sed -nE '/^([0-9]+:[0-9]+: )?[a-z]+ error: /p'); [ -z "$why" ] || tell "$failed
+$why")
+OPEN
+}
+
+# The picture: assets/icon.svg without its glow, which macOS cannot draw.
+window_icon_picture() { # .icns file to write, a folder to work in
+  mkdir "$2/picture.iconset" || return 1
+  osascript -l JavaScript - "$2/picture.iconset/icon_256x256@2x.png" >/dev/null 2>&1 <<'JXA'
+ObjC.import("AppKit");
+var svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="plate" x1="100" y1="100" x2="924" y2="924" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#1B2333"/><stop offset=".55" stop-color="#131A27"/><stop offset="1" stop-color="#0B111B"/>
+</linearGradient>
+<linearGradient id="sheen" x1="512" y1="100" x2="512" y2="560" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#FFF" stop-opacity=".1"/><stop offset="1" stop-color="#FFF" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="strand" x1="512" y1="836" x2="512" y2="236" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#1D4ED8"/><stop offset=".45" stop-color="#2E7DF6"/><stop offset="1" stop-color="#38BDF8"/>
+</linearGradient>
+<linearGradient id="node" x1="460" y1="430" x2="564" y2="534" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#67E8F9"/><stop offset="1" stop-color="#22D3EE"/>
+</linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#plate)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+<g transform="translate(512 512) scale(1.28) translate(-256 -256)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="url(#strand)" stroke-width="15" d="M166 64V278C166 350 196 372 232 398V468M198 64V278C198 340 226 358 256 382V468M314 64V278C314 340 286 358 256 382V468M346 64V278C346 350 316 372 280 398V468"/>
+<path stroke="url(#node)" stroke-width="6" d="M256 268L285 285L285 319L256 336L227 319L227 285ZM256 268V336M285 285L227 319M285 319L227 285"/>
+<path stroke="url(#node)" stroke-width="18" d="M256 268h0M285 285h0M285 319h0M256 336h0M227 319h0M227 285h0"/>
+<circle cx="256" cy="302" r="11" fill="#A5F3FC"/>
+</g>
+</svg>`;
+function run(argv) {
+  var n = 512, picture = $.NSImage.alloc.initWithData($(svg).dataUsingEncoding(4));
+  var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+    $(), n, n, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+  picture.drawInRect($.NSMakeRect(0, 0, n, n));
+  rep.representationUsingTypeProperties(4, $.NSDictionary.dictionary).writeToFileAtomically(argv[0], true);
+}
+JXA
+  iconutil -c icns "$2/picture.iconset" -o "$1" >/dev/null 2>&1
+}
+
+_write_window_icon() { # out, its settings
+  local app="$1" picture=""
+  { mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" \
+      && window_icon_script > "$app/Contents/MacOS/launcher" \
+      && chmod +x "$app/Contents/MacOS/launcher"; } 2>/dev/null \
+    || { warn "Could not write the icon's files."; return 1; }
+  # As for a launcher, a picture that cannot be made is never fatal.
+  if window_icon_picture "$app/Contents/Resources/icon.icns" "${app%/*}"; then
+    picture="<key>CFBundleIconFile</key><string>icon</string>"
+  else
+    warn "Could not draw the icon's picture; it has the plain one of macOS."
+  fi
+  # LSUIElement: the script's messages show at once. From an app that starts
+  # with a Dock icon, they would wait until that app is in front. The window's
+  # program asks for its Dock icon itself. On an older macOS than
+  # LSMinimumSystemVersion, macOS says so instead of opening the app.
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>aidentity</string>
+	<key>CFBundleDisplayName</key><string>aidentity</string>
+	<key>CFBundleIdentifier</key><string>com.aidentity.window</string>
+	<key>CFBundleExecutable</key><string>launcher</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$AIDENTITY_VERSION</string>
+	<key>CFBundleVersion</key><string>$AIDENTITY_VERSION</string>
+	<key>LSUIElement</key><true/>
+	<key>LSMinimumSystemVersion</key><string>12.3</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>AIdentityWindow</key><string>$(xmlescape "$SELF_PATH")</string>
+	$(extras_plist_xml "$2")
+	$picture
+</dict>
+</plist>
+PLIST
+}
+
+# Build the icon, or build it again, for the aidentity that runs now. On failure
+# it warns and returns non-zero, as build_launcher does, and an old icon stays.
+build_window_icon() { # the settings it records
+  uiw_ready || return 1
+  if [ -L "$WINDOW_ICON" ] || { [ -e "$WINDOW_ICON" ] && ! is_window_icon "$WINDOW_ICON"; }; then
+    warn "Refusing to replace '$(uiw_tilde "$WINDOW_ICON")' — it is not the icon of aidentity's window."
+    return 1
+  fi
+  _put_app "$WINDOW_ICON" is_window_icon _write_window_icon "$1" || return 1
+  _nudge_launch_services "$WINDOW_ICON"
+}
+
+# What is wrong with the icon, in the form of launcher_findings.
+window_icon_findings() { # icon
+  local cli script="$1/Contents/MacOS/launcher" level=fix
+  # A symlink is never replaced, so --fix is not offered for one.
+  [ ! -L "$1" ] || level=warn
+  cli=$(plist_get "$1" AIdentityWindow)
+  if [ ! -f "$cli" ]; then
+    printf '%s%saidentity is not at %s any more\n' "$level" "$TAB" "$(uiw_tilde "$cli")"
+  elif [ ! -x "$script" ] || [ "$(window_icon_script)" != "$(cat "$script")" ]; then
+    printf '%s%sits script is missing or out of date\n' "$level" "$TAB"
+  fi
+}
+
+# It keeps the folders it was made with, as a rebuilt launcher does. They need
+# not be the ones set in the shell that repairs it.
+fix_window_icon() { # icon
+  build_window_icon "$(extras_of "$1/Contents/Info.plist")"
+}
+
+ui_icon() {
+  local was="Created"
+  ! is_window_icon "$WINDOW_ICON" || was="Updated"
+  build_window_icon "$(window_icon_settings)" || exit 1
+  ok "$was the icon that opens aidentity's window"
+  printf '   icon      %s\n' "$WINDOW_ICON"
+  info ""
+  info "${C_BOLD}Next:${C_RESET}"
+  printf '  Drag aidentity.app from Finder onto your Dock. A click opens the window, with no terminal.\n'
+}
+
+# Offered at the end of the walkthrough, on a Mac that can show the window and
+# has no such icon yet.
+offer_window_icon() {
+  { [ ! -e "$WINDOW_ICON" ] && uiw_ready 2>/dev/null; } || return 0
+  info ""
+  dim "  You can also see and change your profiles in a window, with no terminal."
+  if confirm "Add an 'aidentity' icon that opens it?" y; then
+    build_window_icon "$(window_icon_settings)" && ok "Created the icon ${C_BOLD}aidentity${C_RESET}"
+  else
+    dim "  To add it later:  aidentity ui --icon"
+  fi
+  return 0
+}
+
 # ---------------------------------------------------------- command table --
 
 # Every command, one row each:
@@ -7129,7 +7363,7 @@ HTML
 # added here reaches all of them. The command runs as the function cmd_ and its
 # name, without the __: cmd_add, cmd_overview.
 COMMANDS='setup|init wizard|-||Guided walkthrough that sets up accounts (start here)
-ui||-|--window|Full-screen menu over your profiles, or a window with --window
+ui||-|--window --icon|Full-screen menu over your profiles, or a window with --window
 add||apps|--profile/-p= --badge/-b= --color/--colour/-c= --no-badge --seed --main --arg= --env= --own-extensions|Create a profile for an app
 list|ls|-|--json|Show every profile and what is running
 open||launchers||Open a profile
@@ -7229,7 +7463,8 @@ USAGE
   aidentity setup
 
 Asks which app to use and what to call each account, then builds all the
-launchers in one pass. It needs a terminal. Without one, use 'aidentity add'.
+launchers in one pass. At the end it offers an icon that opens aidentity's
+window. It needs a terminal. Without one, use 'aidentity add'.
 
 EXAMPLES
   aidentity setup
@@ -7482,12 +7717,13 @@ USAGE
   aidentity doctor [options]
 
 Shows the macOS, aidentity and bash versions, whether the launcher folder can be
-written, and any problem it finds in a profile. It only reports, unless you give
---fix.
+written, and any problem it finds in a profile or in the window's icon. It only
+reports, unless you give --fix.
 
 OPTIONS
   --fix                Repair what can be repaired: rebuild stale launchers
-                       and make profile folders owner-only
+                       and the window's icon, and make profile folders
+                       owner-only
 
 EXAMPLES
   aidentity doctor
@@ -7513,7 +7749,7 @@ EOF
     ;;
     ui) cat <<'EOF'
 USAGE
-  aidentity ui [--window]
+  aidentity ui [--window | --icon]
 
 A full-screen menu in Terminal: every profile, what is running, and keys to
 open, stop (quit a profile), add, rename, recolour, change the badge, remove,
@@ -7528,12 +7764,19 @@ window shows that command and its output. Nothing listens on the network. The
 window ends when you close it, after any action that is still running. It
 needs macOS 12.3 or later and a desktop session, and no terminal.
 
+With --icon, aidentity makes an app called aidentity in the launcher folder. A
+click on it opens the window, with no terminal. It is not a profile, so list
+and export leave it out. To make it again, run this again. To remove it, move
+it to the Trash.
+
 OPTIONS
   --window             Open a window instead of the menu in the terminal
+  --icon               Make an app icon that opens the window
 
 EXAMPLES
   aidentity ui
   aidentity ui --window
+  aidentity ui --icon
 EOF
     ;;
     completion) cat <<'EOF'

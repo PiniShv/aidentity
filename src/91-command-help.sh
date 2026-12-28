@@ -39,7 +39,8 @@ USAGE
   aidentity setup
 
 Asks which app to use and what to call each account, then builds all the
-launchers in one pass. It needs a terminal. Without one, use 'aidentity add'.
+launchers in one pass. At the end it offers an icon that opens aidentity's
+window. It needs a terminal. Without one, use 'aidentity add'.
 
 EXAMPLES
   aidentity setup
@@ -292,12 +293,13 @@ USAGE
   aidentity doctor [options]
 
 Shows the macOS, aidentity and bash versions, whether the launcher folder can be
-written, and any problem it finds in a profile. It only reports, unless you give
---fix.
+written, and any problem it finds in a profile or in the window's icon. It only
+reports, unless you give --fix.
 
 OPTIONS
   --fix                Repair what can be repaired: rebuild stale launchers
-                       and make profile folders owner-only
+                       and the window's icon, and make profile folders
+                       owner-only
 
 EXAMPLES
   aidentity doctor
@@ -323,7 +325,7 @@ EOF
     ;;
     ui) cat <<'EOF'
 USAGE
-  aidentity ui [--window]
+  aidentity ui [--window | --icon]
 
 A full-screen menu in Terminal: every profile, what is running, and keys to
 open, stop (quit a profile), add, rename, recolour, change the badge, remove,
@@ -338,12 +340,19 @@ window shows that command and its output. Nothing listens on the network. The
 window ends when you close it, after any action that is still running. It
 needs macOS 12.3 or later and a desktop session, and no terminal.
 
+With --icon, aidentity makes an app called aidentity in the launcher folder. A
+click on it opens the window, with no terminal. It is not a profile, so list
+and export leave it out. To make it again, run this again. To remove it, move
+it to the Trash.
+
 OPTIONS
   --window             Open a window instead of the menu in the terminal
+  --icon               Make an app icon that opens the window
 
 EXAMPLES
   aidentity ui
   aidentity ui --window
+  aidentity ui --icon
 EOF
     ;;
     completion) cat <<'EOF'

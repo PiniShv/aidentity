@@ -12,7 +12,7 @@ launcher_for() {
     return 1
   fi
   if ! is_our_launcher "$app"; then
-    warn "'$want' was not created by aidentity — refusing to touch it."
+    warn "Refusing to touch '$want' — $(why_not_a_profile "$app")"
     return 1
   fi
   # The real bundle, by name, ignoring case. Not by -ef: a symlink pointing
