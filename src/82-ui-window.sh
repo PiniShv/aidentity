@@ -160,13 +160,14 @@ uiw_id() { # data folder ("" for a main launcher), target app
 # "id" is what an action sends back with the name: see uiw_same. "icon"
 # changes when the icon file does, so the window draws an icon again only then.
 uiw_json_launchers() {
-  local i=0 app target name icon main usable badge STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 app target name icon main usable badge USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   launcher_rows
   [ "$LR_N" -eq 0 ] || proc_snapshot 2>/dev/null
   printf ',"profiles":['
   while [ "$i" -lt "$LR_N" ]; do
     app=${LR_PATH[$i]}; target=${LR_TARGET[$i]}
     launcher_status "$target" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    plan_usage "$target" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
     badge=$(launcher_badge "$app" "$target" "${LR_PROFILE[$i]}")
     [ "${#badge}" -le 1 ] || badge=$(first_char "$badge")
     icon=$app
@@ -177,11 +178,11 @@ uiw_json_launchers() {
     # A name that starts with a hyphen would be read as an option.
     usable=true; case "${LR_NAME[$i]}" in -*) usable=false ;; esac
     [ "$i" -eq 0 ] || printf ','
-    printf '{"name":%s,"id":%s,"app":%s,"profile":%s,"status":%s,"main":%s,"badge":%s,"color":%s,"usable":%s,"icon":%s,"iconfile":%s}' \
+    printf '{"name":%s,"id":%s,"app":%s,"profile":%s,"status":%s,"main":%s,"badge":%s,"color":%s,"usable":%s,"usage":%s,"icon":%s,"iconfile":%s}' \
       "$(json_str "${LR_NAME[$i]}")" "$(json_str "$(uiw_id "${LR_DATA[$i]}" "$target")")" \
       "$(json_str "$name")" "$(json_str "${LR_PROFILE[$i]}")" \
       "$(json_str "$STATUS")" "$main" "$(json_str "$badge")" \
-      "$(json_str "$(launcher_color "$app" "${LR_NAME[$i]}")")" "$usable" \
+      "$(json_str "$(launcher_color "$app" "${LR_NAME[$i]}")")" "$usable" "$USAGE_JSON" \
       "$(json_str "$icon|$(/usr/bin/stat -f %m "$icon" 2>/dev/null)")" "$(json_str "$icon")"
     i=$((i + 1))
   done

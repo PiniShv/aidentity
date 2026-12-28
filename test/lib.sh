@@ -397,6 +397,17 @@ undefined_run() { # runner, its arguments
   UNDEF_LEFT=$(cd "$UNDEF_CWD" && find . -mindepth 1 -print | LC_ALL=C sort)
 }
 
+# The file in which Claude Desktop notes what an account used of its plan.
+usage_file() { # its folder, then for each sample: seconds ago, organisation, numbers
+  local dir="$1" now list=""; shift
+  now=$(/bin/date +%s)
+  while [ $# -ge 3 ]; do
+    list="$list${list:+,}{\"t\":$((now - $1))000,\"org\":\"$2\",\"u\":{$3}}"; shift 3
+  done
+  mkdir -p "$dir"
+  printf '{"version":2,"samples":[%s]}' "$list" > "$dir/plan-usage-history.json"
+}
+
 plist_key() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null; }
 
 # Read JSON with the JavaScript engine that ships with macOS, so the check

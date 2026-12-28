@@ -287,7 +287,8 @@ By default, each launcher shows the app's own icon with a coloured circle and on
 | A file for `import` | `aidentity import` reads the file you name and builds launchers from it, like `add`. It never changes a launcher that exists. | `aidentity rm "Claude Work"` for each one |
 | Two WebKit folders, for `ui --window` | `aidentity` writes no file for the window, and the page in it keeps no data of its own. macOS may keep WebKit's own housekeeping files for the program that draws the window, in two folders named `com.apple.osascript`: one in `~/Library/WebKit` and one in `~/Library/Caches`. | Delete the two folders. |
 | Your real app | Read only. It looks at the app's `Info.plist`, its icon and its files, to check that it is a Chromium or Electron app. | Nothing to undo |
-| Your original account | Never moved or changed. One exception: `--seed` reads Claude Desktop's `claude_desktop_config.json` and copies it into the new profile. | Nothing to undo |
+| Your original account | Never moved or changed. `aidentity` reads two files of Claude Desktop there: `claude_desktop_config.json`, which `--seed` copies into the new profile, and `plan-usage-history.json`, to show the [plan usage](#claudes-plan-usage) of a Main launcher. | Nothing to undo |
+| Claude's note of your plan usage | Read only. `list`, `ui` and `ui --window` read `plan-usage-history.json` in the data folder of a Claude profile. It holds percentages, times and an organisation ID, and no sign-in. | Nothing to undo |
 
 One thing does change. While a profile is running, clicking the app itself switches to that profile. A Main launcher fixes this. See [Opening your original account](#opening-your-original-account-while-a-profile-runs).
 
@@ -506,7 +507,7 @@ aidentity ui
  d remove  x doctor  ? help  q quit
 ```
 
-Each row is one launcher, the same ones `aidentity list` shows, with the same status words. `▸` marks the selected row, and a green `●` marks a profile that is running. The screen checks again every 2 seconds, so a profile that starts or stops shows up without a key press.
+Each row is one launcher, the same ones `aidentity list` shows, with the same status words. `▸` marks the selected row, and a green `●` marks a profile that is running. The screen checks again every 2 seconds, so a profile that starts or stops shows up without a key press. For a Claude profile, the line under the list shows the [plan usage](#claudes-plan-usage) of the selected account.
 
 | Key | What it does |
 |---|---|
@@ -537,7 +538,7 @@ The same profiles, in a window.
 aidentity ui --window
 ```
 
-Each profile is a card with its launcher's icon, its name and whether it is running. A card has the buttons **Open**, **Quit** (while the profile runs), **Edit** and **Remove**. **Edit** changes the name, the badge and the colour. **Remove** can keep the data or move it to the Trash, as `aidentity rm` does. Above the cards, **Add profile** makes a new profile, or an icon for your original account, **Check** runs `doctor` (then **Fix** fixes what it can, after it asks you), and **Refresh** reads everything again. Profiles whose launcher was removed, but whose data is still there, are listed under **Removed profiles**, and **Restore** brings the launcher back. Each action shows the command it ran and its output under the cards.
+Each profile is a card with its launcher's icon, its name and whether it is running. A Claude card also has a bar for each part of the account's [plan usage](#claudes-plan-usage), red above 90%. A card has the buttons **Open**, **Quit** (while the profile runs), **Edit** and **Remove**. **Edit** changes the name, the badge and the colour. **Remove** can keep the data or move it to the Trash, as `aidentity rm` does. Above the cards, **Add profile** makes a new profile, or an icon for your original account, **Check** runs `doctor` (then **Fix** fixes what it can, after it asks you), and **Refresh** reads everything again. Profiles whose launcher was removed, but whose data is still there, are listed under **Removed profiles**, and **Restore** brings the launcher back. Each action shows the command it ran and its output under the cards.
 
 - **How it works.** It opens no port and runs no server. A small `osascript` program draws the window. For each thing you click, it runs the `aidentity` command for it and shows the answer. Edit can run two: `set`, then `rename`. The window ends when you close it, or when you press Ctrl-C in the terminal, and nothing keeps running after that. If you close it or quit while an action runs, that action finishes first, and then the command ends.
 - **The actions are the normal commands.** They run with the same checks, so a running profile cannot be renamed or removed here either. There is no terminal to ask on, so a command that would ask a question fails instead of waiting. When a command refuses something, such as a name it does not take, the dialog stays open with the reason and with what you typed. An action that has started cannot be cancelled: its dialog waits for it. After 2 minutes with no answer, the window says that the action may still be working; choose **Refresh** then to see the list as it is.
@@ -614,6 +615,7 @@ Claude Work
    app      Claude
    profile  Work
    status   running
+   usage    as of 14 Mar 09:30: 5-hour 35% · weekly 60% · credits 12%
    data     /Users/you/Library/Application Support/aidentity/profiles/claude-work
 ```
 
@@ -626,6 +628,18 @@ The status is one of these:
 
 `list` shows launch switches in full, and the *names* of variables, never their values.
 
+#### Claude's plan usage
+
+For Claude Desktop, `usage` shows how much of its plan each account has used: the 5-hour limit, the weekly limit for all models, and usage credits. So you can see which account has room left. The menu and the window show the same numbers.
+
+Claude notes these percentages in a file in the profile's data folder, or in its own folder for a Main launcher. `aidentity` only reads that file. It does not ask Claude's servers and does not use your sign-in. This sets the limits of what it can show:
+
+- **The numbers are as old as the time next to them.** Claude writes them from time to time while it is open. It can stop when you have not clicked its menu bar icon for some time; click the icon to start it again.
+- **The credits can be older than the rest,** because Claude notes them less often. When they are more than two hours older, their own time stands next to them.
+- **A number is left out once its limit must have been reset:** the 5-hour limit after 5 hours, the weekly limit after 7 days, and the credits when a new month starts (in UTC). A limit can be reset sooner. The old number then shows until Claude notes a new one.
+- **Claude's own menu shows more.** Reset times and amounts of money are not in the file, and `aidentity` does not show limits for a single model.
+- **There is no line** when Claude has noted nothing yet, when every number is too old, or when a new version of Claude writes the file in another way.
+
 #### For scripts: `list --json`
 
 The plain list is for people, and its wording may change. A script, or another app that shows your profiles, should use `--json`. It prints the same profiles as one JSON array, with one object per launcher.
@@ -636,7 +650,7 @@ aidentity list --json
 
 ```json
 [
-  {"name":"Claude Work","app":"Claude","app_path":"/Applications/Claude.app","profile":"Work","data_dir":"/Users/you/Library/Application Support/aidentity/profiles/claude-work","main":false,"status":"running","badge":"W","color":"2E7DF6","built_by":"1.7.1","args":["--lang=de"],"env":["HTTPS_PROXY"],"own_extensions":false}
+  {"name":"Claude Work","app":"Claude","app_path":"/Applications/Claude.app","profile":"Work","data_dir":"/Users/you/Library/Application Support/aidentity/profiles/claude-work","main":false,"status":"running","badge":"W","color":"2E7DF6","built_by":"1.7.1","args":["--lang=de"],"env":["HTTPS_PROXY"],"own_extensions":false,"usage":{"five_hour":35,"weekly":60,"credits":12,"as_of":1773480600,"credits_as_of":1773480600}}
 ]
 ```
 
@@ -657,6 +671,7 @@ Every object has every key, in this order:
 | `args` | The launch switches, in full. |
 | `env` | The *names* of the variables, never their values. |
 | `own_extensions` | `true` when the profile has its own extensions folder. |
+| `usage` | [Claude's plan usage](#claudes-plan-usage), in percent: `five_hour`, `weekly` and `credits`, each `null` when it is not known. `as_of` is the time of the numbers and `credits_as_of` the time of the credits (`null` without credits), in seconds since 1970. `null` when there is nothing to show, as for every other app. |
 
 `app`, `app_path` and `built_by` are `null` if the launcher does not record them.
 
@@ -807,7 +822,7 @@ aidentity rm "Claude Work" --purge
 > [!NOTE]
 > `--purge` takes the account's cookies, sign-in and settings out of the profiles folder, so `aidentity` no longer has that account. Nothing is deleted yet: the data waits in the Trash, and the sign-in in it is still live. Anyone who uses your Mac as you can read it there. To undo this, move the folder back and run `aidentity restore`. To remove the data and the sign-in from this Mac, empty the Trash: then they are gone for good. If you need to cut access to the account, also sign out of its sessions on the vendor's site.
 
-`rm` takes one name and asks you to type `yes`. Add `-y` or `--yes` to skip the question. It refuses while that profile is running. A Main launcher has no data of its own, so `rm` removes it even while the app runs. On a Main launcher, `--purge` does nothing, because `aidentity` never touches the app's own data.
+`rm` takes one name and asks you to type `yes`. Add `-y` or `--yes` to skip the question. It refuses while that profile is running. A Main launcher has no data of its own, so `rm` removes it even while the app runs. On a Main launcher, `--purge` does nothing, because `aidentity` never moves or deletes the app's own data.
 
 #### Data in the Trash
 
@@ -1133,7 +1148,7 @@ Nothing for you to do. A launcher stores the *path* to the app, not a copy, so t
 
 ### Does a new profile start signed in?
 
-No. A new profile starts with an empty folder, so you sign in once with that account's own details. `aidentity` does not copy, move or read your existing sign-in. The one exception is `--seed`, which copies Claude Desktop's MCP server config.
+No. A new profile starts with an empty folder, so you sign in once with that account's own details. `aidentity` does not copy, move or read your existing sign-in. With `--seed`, it copies Claude Desktop's MCP server config.
 
 ### Why do both running Dock tiles show the same app name and icon?
 

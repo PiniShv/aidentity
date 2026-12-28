@@ -170,7 +170,9 @@ USAGE
   aidentity list [options]
 
 For each profile it shows the app, the profile name, where its data lives and
-its status: running, not running, not opened yet or app missing.
+its status: running, not running, not opened yet or app missing. For Claude
+Desktop it also shows how much of its plan the account has used, and when
+Claude noted that. It reads Claude's own file for this and asks no server.
 
 OPTIONS
   --json               Print one JSON array instead, with an object for each
@@ -340,15 +342,17 @@ USAGE
 A full-screen menu in Terminal: every profile, what is running, and keys to
 open, stop (quit a profile), add, rename, recolour, change the badge, remove,
 and run doctor. Each key runs the same command you would type, with the same
-checks. It needs a terminal; in a script, use the commands themselves or
-aidentity list --json. Press ? in the menu for its keys, and q to leave.
+checks. For a Claude account, the line under the list shows how much of its
+plan it has used. It needs a terminal; in a script, use the commands themselves
+or aidentity list --json. Press ? in the menu for its keys, and q to leave.
 
 With --window, the same profiles open in a window: a card for each profile
-with its icon, and buttons to open, quit, add, edit, remove and restore
-profiles and to run doctor. Each button runs the same command too, and the
-window shows that command and its output. Nothing listens on the network. The
-window ends when you close it, after any action that is still running. It
-needs macOS 12.3 or later and a desktop session, and no terminal.
+with its icon and, for Claude, its plan usage, and buttons to open, quit, add,
+edit, remove and restore profiles and to run doctor. Each button runs the same
+command too, and the window shows that command and its output. Nothing listens
+on the network. The window ends when you close it, after any action that is
+still running. It needs macOS 12.3 or later and a desktop session, and no
+terminal.
 
 With --icon, aidentity makes an app called aidentity in the launcher folder. A
 click on it opens the window, with no terminal. It is not a profile, so list

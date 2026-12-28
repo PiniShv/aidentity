@@ -53,4 +53,6 @@ paste here
 
 <!-- Screenshot if the problem is visual (a wrong icon, a missing Dock tile).
      If a launcher opens the wrong account or nothing at all, run
-     `aidentity list` and paste that too. -->
+     `aidentity list` and paste that too. It shows your Mac user name and how
+     much of its plan each Claude account has used. This page is public: take
+     out what you would rather not publish. -->

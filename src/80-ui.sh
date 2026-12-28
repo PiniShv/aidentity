@@ -50,7 +50,7 @@ UI_MAXNAME=0
 UI_DIRSIG=""
 UI_STATSIG=""
 UI_L_APP=(); UI_L_NAME=(); UI_L_TARGET=(); UI_L_DATA=(); UI_L_MAIN=()
-UI_L_BADGE=(); UI_L_IDX=(); UI_L_STATUS=()
+UI_L_BADGE=(); UI_L_IDX=(); UI_L_STATUS=(); UI_L_USAGE=()
 
 # Escape sequences for the alternate screen and the cursor. tput knows them for
 # this terminal; the xterm ones stand in when it does not.
@@ -231,9 +231,11 @@ ui_clamp() {
 # rows: a look for each row took longer than the time between two refreshes
 # once there were a dozen profiles. The words are launcher_status's, as in
 # `list`. Warnings go nowhere: one on this screen would be written over the
-# menu.
+# menu. What each account has used of its plan is read here too, not by
+# ui_draw: a resize runs that inside the read of a key, whose IFS is empty and
+# whose timer can cut it short.
 ui_status_rows() {
-  local i=0 sig="" STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 sig="" USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   UI_RUNNING=0
   proc_snapshot 2>/dev/null
   while [ "$i" -lt "$UI_N" ]; do
@@ -241,7 +243,9 @@ ui_status_rows() {
     status_for_people
     UI_L_STATUS[i]=$STATUS
     [ "$STATUS" = "running" ] && UI_RUNNING=$((UI_RUNNING + 1))
-    sig="$sig|$STATUS"
+    plan_usage "${UI_L_TARGET[$i]}" "${UI_L_DATA[$i]}" "${UI_L_MAIN[$i]}"
+    UI_L_USAGE[i]=$USAGE
+    sig="$sig|$STATUS|$USAGE"
     i=$((i + 1))
   done
   UI_STATSIG=$sig
@@ -260,7 +264,7 @@ ui_load() {
   fi
   UI_WANT=""; UI_DIRSIG=""; UI_MAXNAME=0
   UI_L_APP=(); UI_L_NAME=(); UI_L_TARGET=(); UI_L_DATA=(); UI_L_MAIN=()
-  UI_L_BADGE=(); UI_L_IDX=(); UI_L_INK=(); UI_L_STATUS=()
+  UI_L_BADGE=(); UI_L_IDX=(); UI_L_INK=(); UI_L_STATUS=(); UI_L_USAGE=()
   # The names ui_sync compares, taken before the launchers are read: one that
   # comes in between then shows on the next refresh, not never.
   for app in "$APPS_DIR"/*.app; do UI_DIRSIG="$UI_DIRSIG|$app"; done
@@ -404,7 +408,8 @@ ui_draw() {
   fi
   while [ "$r" -le $((UI_HDR + UI_LH)) ]; do ui_put "$r" ""; r=$((r + 1)); done
 
-  # The message line: a result or a question, else how much list is out of view.
+  # The message line: a result or a question, else how much list is out of view
+  # and what the selected account has used of its plan.
   r=$((UI_HDR + UI_LH + 1))
   if [ -n "$UI_MSG" ]; then
     if [ -n "$UI_SWATCH" ] && [ -n "$C_RESET" ]; then
@@ -412,15 +417,14 @@ ui_draw() {
     else
       ui_fit "$UI_MSG" $((w - 1)); ui_put "$r" " ${UI_MSG_STYLE}${UI_FIT}${C_RESET}"
     fi
-  elif [ "$UI_TOP" -gt 0 ] || [ $((UI_TOP + UI_LH)) -lt "$UI_N" ]; then
-    below=$((UI_N - UI_TOP - UI_LH)); [ "$below" -ge 0 ] || below=0
+  else
+    below=$((UI_N - UI_TOP - UI_LH))
     hint=""
     [ "$UI_TOP" -eq 0 ] || hint="$UI_TOP more above"
-    [ "$below" -eq 0 ] || hint="${hint:+$hint, }$below more below"
+    [ "$below" -le 0 ] || hint="${hint:+$hint, }$below more below"
+    if [ "$UI_N" -gt 0 ] && [ -n "${UI_L_USAGE[$UI_SEL]}" ]; then hint="${hint:+$hint · }Usage ${UI_L_USAGE[$UI_SEL]}"; fi
     ui_fit "$hint" $((w - 1))
     ui_put "$r" " ${C_DIM}${UI_FIT}${C_RESET}"
-  else
-    ui_put "$r" ""
   fi
   i=0
   while [ "$i" -lt "$UI_NH" ]; do

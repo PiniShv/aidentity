@@ -70,6 +70,65 @@ status_for_people() {
   esac
 }
 
+# How much of its plan a Claude account had used when Claude last wrote it
+# down: a file of percentages in the profile's folder, or in Claude's own for a
+# main launcher. It holds no sign-in, no reset times and no amounts, and nothing
+# here asks a server for them. So a number is left out only once its limit must
+# have been reset: after 5 hours, after 7 days, and for the credits after the
+# month (UTC). Claude can change the file with any release; what is not
+# understood is left out too. Sets USAGE, for people ("" for nothing to show),
+# and USAGE_JSON; the caller makes both local.
+plan_usage() { # app, data dir, main (1 or 0) -> USAGE, USAGE_JSON
+  local f="$2" out at five week credits credits_at
+  USAGE=""; USAGE_JSON=null
+  [ "$3" != 1 ] || f="$HOME/Library/Application Support/Claude"
+  f="$f/plan-usage-history.json"
+  [ -f "$f" ] || return 0
+  [ "$3" != 1 ] || [ "$(bundle_id "$1")" = "com.anthropic.claudefordesktop" ] || return 0
+  # One sample to a record, the newest last. Most have no credits (xu): then the
+  # last ones noted for the same organisation count. In the C locale, because a
+  # decimal comma would cut 34.6 to 34. A number too large for a percentage, or
+  # a time that is not in the last 31 days, is not one that Claude wrote.
+  out=$(LC_ALL=C awk -v clock="$(/bin/date -u '+%s %d %H %M %S')" '
+    function num(k) {
+      return match($0, "\"" k "\":[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?(,|$)") ? substr($0, RSTART + length(k) + 3, RLENGTH - length(k) - 3) + 0 : ""
+    }
+    function used(v, seen, since) { return v != "" && v < 1e6 && seen > since ? int(v + 0.5) : "null" }
+    BEGIN {
+      RS = "}"; split(clock, c, " "); now = c[1]
+      month = now - (c[2] - 1) * 86400 - c[3] * 3600 - c[4] * 60 - c[5]
+    }
+    NR == 1 && !/"version":2,/ { exit }
+    # A record counts once another one follows it: a file that was cut off can
+    # end inside a number.
+    { rest = $0; $0 = held; held = rest; at = num("t") / 1000 }
+    at > now - 2678400 && at < now + 60 {
+      org = match($0, /"org":[^,]*/) ? substr($0, RSTART, RLENGTH) : ""
+      t = at; fh = num("fh"); sd = num("sd")
+      if (num("xu") != "") { xu[org] = num("xu"); xt[org] = t }
+    }
+    END {
+      x = used(xu[org], xt[org], month - 1)
+      r = used(fh, t, now - 18000) " " used(sd, t, now - 604800) " " x
+      if (r != "null null null") print int(t), r, (x == "null" ? x : int(xt[org]))
+    }' "$f" 2>/dev/null)
+  [ -n "$out" ] || return 0
+  read -r at five week credits credits_at <<EOF
+$out
+EOF
+  USAGE_JSON="{\"five_hour\":$five,\"weekly\":$week,\"credits\":$credits,\"as_of\":$at,\"credits_as_of\":$credits_at}"
+  [ "$five" = null ] || USAGE="5-hour $five%"
+  [ "$week" = null ] || USAGE="${USAGE:+$USAGE · }weekly $week%"
+  if [ "$credits" != null ]; then
+    USAGE="${USAGE:+$USAGE · }credits $credits%"
+    # Claude notes them less often: much older ones have a time of their own.
+    [ $((at - credits_at)) -le 7200 ] || USAGE="$USAGE ($(LC_ALL=C /bin/date -r "$credits_at" '+%d %b %H:%M'))"
+  fi
+  # The time is part of it, or an old number reads as today's. It comes first,
+  # because the menu cuts a long line at its end.
+  USAGE="as of $(LC_ALL=C /bin/date -r "$at" '+%d %b %H:%M'): $USAGE"
+}
+
 # Text from the disk or from a file as a person sees it, into the variable
 # named $1: each control character becomes "?", so an escape sequence cannot
 # reach the terminal. The text is read as UTF-8 whatever the locale: under C,
@@ -135,7 +194,7 @@ cmd_list() {
   if [ "$json" -eq 1 ]; then list_json; return; fi
 
   # One look at the processes for all the rows. Disk text goes through shown.
-  local i=0 label app profile data status ex sw envs STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 label app profile data status ex sw envs USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   launcher_rows
   [ "$LR_N" -eq 0 ] || proc_snapshot
   while [ "$i" -lt "$LR_N" ]; do
@@ -153,8 +212,10 @@ cmd_list() {
     printf '   app      %s\n' "$app"
     printf '   profile  %s\n' "$profile"
     printf '   status   %s\n' "$status"
+    plan_usage "${LR_TARGET[$i]}" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    [ -z "$USAGE" ] || printf '   usage    %s\n' "$USAGE"
     if [ "${LR_MAIN[$i]}" = "1" ]; then
-      printf '   data     %s\n' "$(dim "the app's own — your original account, never touched")"
+      printf '   data     %s\n' "$(dim "the app's own — your original account, never changed")"
     else
       shown data "${LR_DATA[$i]}"
       printf '   data     %s\n' "$(dim "$data")"
@@ -191,10 +252,14 @@ cmd_list() {
 #   env             names of launch variables, never their values: a value
 #                   may be a token or a password
 #   own_extensions  true when a VS Code-style app has its own extensions folder
+#   usage           what a Claude account has used of its plan, in percent:
+#                   five_hour, weekly and credits, and when Claude noted that,
+#                   in seconds: as_of and, for the credits, credits_as_of. Each
+#                   is null if not known; usage is null if nothing is
 # Nothing else is written to stdout, so the output always parses: warnings go
 # to stderr and there is no colour. No launchers prints [].
 list_json() {
-  local i=0 app target main ex obj STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 app target main ex obj USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   launcher_rows
   [ "$LR_N" -eq 0 ] || proc_snapshot
   while [ "$i" -lt "$LR_N" ]; do
@@ -220,10 +285,12 @@ list_json() {
     obj="$obj,\"args\":$(json_lines "$(extras_lines arg "$ex")")"
     obj="$obj,\"env\":$(json_lines "$(extras_lines env "$ex" | sed 's/=.*//')")"
     if [ -n "$(extras_lines ext "$ex")" ]; then
-      obj="$obj,\"own_extensions\":true}"
+      obj="$obj,\"own_extensions\":true"
     else
-      obj="$obj,\"own_extensions\":false}"
+      obj="$obj,\"own_extensions\":false"
     fi
+    plan_usage "$target" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    obj="$obj,\"usage\":$USAGE_JSON}"
     if [ "$i" -eq 0 ]; then printf '[\n  %s' "$obj"; else printf ',\n  %s' "$obj"; fi
     i=$((i + 1))
   done

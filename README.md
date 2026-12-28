@@ -67,7 +67,7 @@ aidentity add Claude --main                            # an icon for your origin
 
 ## Three ways to manage your accounts
 
-**In a window.** `aidentity ui --window` shows your profiles as cards, each with its own icon. Open, quit, edit or remove one with a click. It opens no port and runs no server. Close it and it ends, after any action that is still running. `aidentity ui --icon` makes an icon for it, so that a click opens it without Terminal. It needs macOS 12.3 or later. [More](docs/guide.md#aidentity-ui---window)
+**In a window.** `aidentity ui --window` shows your profiles as cards, each with its own icon. Open, quit, edit or remove one with a click. A Claude card also shows [how much of its plan](docs/guide.md#claudes-plan-usage) the account has used. It opens no port and runs no server. Close it and it ends, after any action that is still running. `aidentity ui --icon` makes an icon for it, so that a click opens it without Terminal. It needs macOS 12.3 or later. [More](docs/guide.md#aidentity-ui---window)
 
 <div align="center">
 
