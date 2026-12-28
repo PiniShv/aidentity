@@ -131,7 +131,7 @@ Apps built on **Chromium** (the engine inside Google Chrome) or **Electron** (a 
 | Status | Apps |
 |---|---|
 | **Verified**: two accounts signed in at once, checked by hand | Claude Desktop |
-| **Tested**: starts as its own copy with its own data; two sign-ins not checked yet | ChatGPT, Slack, Visual Studio Code, Cursor, Kiro, Antigravity, Notion, Notion Calendar, Podman Desktop, Postman |
+| **Tested**: starts as its own copy with its own data folder; two sign-ins not checked yet | ChatGPT, Slack, Visual Studio Code, Cursor, Kiro, Antigravity, Notion, Notion Calendar, Podman Desktop, Postman |
 | **Browsers**: detected, but their built-in profiles usually do the job better | Chrome, Edge, Brave, Arc, Vivaldi, Comet |
 | **Does not work** | ChatGPT Classic and other native Mac apps (Swift or AppKit), and the few Electron apps that ignore the separate folder. |
 
