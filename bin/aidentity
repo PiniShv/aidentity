@@ -950,7 +950,7 @@ trap '_on_exit; exit 129' HUP
 build_launcher() {
   local src_app="$1" profile="$2" data_dir="$3" label="$4" letter="$5" hex="$6" kind="${7:-}"
   local extras="${8:-}"
-  local dst="$APPS_DIR/$label.app" rc
+  local dst="$APPS_DIR/$label.app"
 
   # Never build through a symlink. The swap below replaces the link itself, so
   # the launcher it leads to stayed too, and both used one profile folder.
@@ -980,7 +980,6 @@ build_launcher() {
   # line, a launcher's own Info.plist, or a restore record someone could edit.
   validate_extras "$extras" "$src_app" "$kind" || return 1
 
-  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $(uiw_tilde "$APPS_DIR")"; return 1; }
   if [ "$kind" != "main" ]; then
     # Owner-only, like the directories the apps create for themselves. Only
     # directories made here are affected; an existing root keeps its mode.
@@ -988,29 +987,23 @@ build_launcher() {
       || { warn "Could not create $(uiw_tilde "$data_dir")"; return 1; }
   fi
 
-  BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
-    || { BUILD_STAGE=""; warn "Could not write to $(uiw_tilde "$APPS_DIR")"; return 1; }
-
-  # Once the renamed launcher is in place, a rename has to finish: stopped then, it
-  # would move the data back and leave that launcher without it.
-  _assemble_launcher "$BUILD_STAGE/$label.app" "$src_app" "$profile" "$data_dir" \
-      "$label" "$letter" "$hex" "$kind" "$extras" \
-    && { [ -z "${renaming:-}" ] || trap '' INT TERM HUP; } \
-    && _swap_in "$BUILD_STAGE/$label.app" "$dst" "$BUILD_STAGE"
-  rc=$?
-  _cleanup_stage
-  [ "$rc" -eq 0 ] || return 1
+  _put_app "$dst" is_our_launcher _assemble_launcher "$src_app" "$profile" "$data_dir" \
+    "$label" "$letter" "$hex" "$kind" "$extras" || return 1
 
   if [ "$kind" != "main" ]; then
     write_restore_record "$data_dir" "$profile" "$src_app" "$letter" "$hex" "$extras" \
       || warn "Could not write the restore record in $(uiw_tilde "$data_dir"). The launcher works; 'aidentity restore' will not know this profile."
   fi
 
-  # Nudge Launch Services so the icon and name appear immediately. The launcher
-  # works without it.
+  _nudge_launch_services "$dst"
+}
+
+# So that the name and icon of a new app appear immediately. The app works
+# without it.
+_nudge_launch_services() { # app
   local lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-  [ ! -x "$lsreg" ] || ( within 2 "$lsreg" -f "$dst" ) >/dev/null
-  touch "$dst"
+  [ ! -x "$lsreg" ] || ( within 2 "$lsreg" -f "$1" ) >/dev/null
+  touch "$1"
   return 0
 }
 
@@ -1362,10 +1355,10 @@ EOF
 # Move a finished bundle into place. The old one is set aside, not deleted, and
 # put back if the new one cannot be moved in. Both moves are renames inside one
 # directory, so nothing is copied and nothing is half-written.
-_swap_in() { # new bundle, destination, staging dir
+_swap_in() { # new bundle, destination, staging dir, the check that says an app there is ours
   if [ -e "$2" ]; then
     # Asked again: building took a moment, and something else may be there now.
-    if [ -L "$2" ] || ! is_our_launcher "$2"; then
+    if [ -L "$2" ] || ! "$4" "$2"; then
       warn "Refusing to replace '$(uiw_tilde "$2")' — it was not created by aidentity."
       return 1
     fi
@@ -1393,6 +1386,41 @@ _swap_in() { # new bundle, destination, staging dir
     mv "$1" "$2" 2>/dev/null || { warn "Could not create $(uiw_tilde "$2")"; return 1; }
   fi
   return 0
+}
+
+# Put an app that aidentity builds in its place, whole or not at all: written in
+# a staging directory beside that place, checked, signed, then swapped in. On
+# any failure it warns and returns non-zero, and what was there stays.
+_put_app() { # destination, the check that says an app there is ours, the function that writes one, its words after the path
+  local dst="$1" ours="$2" write="$3" new rc
+  shift 3
+  mkdir -p "$APPS_DIR" 2>/dev/null || { warn "Could not create $(uiw_tilde "$APPS_DIR")"; return 1; }
+  BUILD_STAGE=$(mktemp -d "$APPS_DIR/.aidentity-build.XXXXXX" 2>/dev/null) \
+    || { BUILD_STAGE=""; warn "Could not write to $(uiw_tilde "$APPS_DIR")"; return 1; }
+  new="$BUILD_STAGE/${dst##*/}"
+  # Once the renamed launcher is in place, a rename has to finish: stopped then, it
+  # would move the data back and leave that launcher without it.
+  "$write" "$new" "$@" && _check_and_sign "$new" \
+    && { [ -z "${renaming:-}" ] || trap '' INT TERM HUP; } \
+    && _swap_in "$new" "$dst" "$BUILD_STAGE" "$ours"
+  rc=$?
+  _cleanup_stage
+  return "$rc"
+}
+
+_check_and_sign() { # app
+  # Never ship this. A bundle whose plist cannot be parsed is invisible to
+  # is_our_launcher, which made it unremovable by rm and un-overwritable by add.
+  if ! plutil -lint "$1/Contents/Info.plist" >/dev/null 2>&1; then
+    warn "Generated a malformed Info.plist for '$(bundle_name "$1")' — nothing was changed."
+    return 1
+  fi
+  # Ad-hoc sign so the bundle is internally consistent. Not required to launch a
+  # locally-built app, so a missing toolchain is a note, not an error.
+  if command -v codesign >/dev/null 2>&1 && xcode-select -p >/dev/null 2>&1; then
+    codesign --force --sign - "$1" >/dev/null 2>&1 \
+      || warn "Could not sign $(basename "$1"). It will still launch."
+  fi
 }
 
 # The script inside a launcher, on standard output: a plain shell script in a
@@ -1534,14 +1562,6 @@ _assemble_launcher() { # out, src_app, profile, data_dir, label, letter, hex, ki
 </plist>
 PLIST
 
-  # Never ship this. A bundle whose plist cannot be parsed is invisible to
-  # is_our_launcher, which made it unremovable by rm and un-overwritable by add.
-  # The staging directory is discarded, so nothing on disk changes.
-  if ! plutil -lint "$dst/Contents/Info.plist" >/dev/null 2>&1; then
-    warn "Generated a malformed Info.plist for '$label' — nothing was changed."
-    return 1
-  fi
-
   # An empty letter means the user asked for the app's own icon, untouched.
   local have_icon=1
   if [ -z "$letter" ]; then
@@ -1561,12 +1581,6 @@ PLIST
     warn "$(bundle_name "$src_app") has no icon to copy; the launcher uses the default one."
   fi
 
-  # Ad-hoc sign so the bundle is internally consistent. Not required to launch a
-  # locally-built app, so a missing toolchain is a note, not an error.
-  if command -v codesign >/dev/null 2>&1 && xcode-select -p >/dev/null 2>&1; then
-    codesign --force --sign - "$dst" >/dev/null 2>&1 \
-      || warn "Could not sign $label.app. It will still launch."
-  fi
   # A proxy setting can carry a password: a launcher with settings is readable
   # by its owner only.
   if [ -n "$extras" ]; then
@@ -2245,13 +2259,45 @@ fix_launcher() { # launcher, its findings
   [ "$rebuild" -eq 0 ] || rebuild_one "$app"
 }
 
+# What doctor says about one app: a tick, or a row for each finding. With --fix
+# it is repaired first, and the rows show what is left. Counts in cmd_doctor's
+# own problems, fixable and failed.
+doctor_rows() { # app, the function that lists its findings, the one that repairs it, [launcher list]
+  local app="$1" find="$2" repair="$3" list="${4:-}" findings kind msg name nl=$'\n'
+  shown name "$(bundle_name "$app")"
+  findings=$("$find" "$app" "$list")
+  # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
+  if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
+    "$repair" "$app" "$findings"
+    findings=$("$find" "$app" "$list")
+    # Fixed is what is no longer found, whatever the repair said.
+    if [[ $nl$findings == *"${nl}fix"* ]]; then
+      failed=$((failed+1))
+    else
+      printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$name" "$(dim "— fixed")"
+    fi
+  fi
+  if [ -z "$findings" ]; then
+    [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$name"
+    return 0
+  fi
+  while IFS="$(printf '\t')" read -r kind msg; do
+    [ -n "$kind" ] || continue
+    problems=$((problems+1))
+    [ "$kind" = "fix" ] && fixable=$((fixable+1))
+    printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$name" "$msg"
+  done <<EOF
+$findings
+EOF
+}
+
 # What the last doctor in this shell found: how many problems, and how many of
 # them --fix can mend. For a caller that runs doctor as a function (the
 # window), so it need not read the report's words.
 DOCTOR_PROBLEMS=0; DOCTOR_FIXABLE=0
 
 cmd_doctor() {
-  local problems=0 fixable=0 fix=0
+  local problems=0 fixable=0 fix=0 failed=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --fix) fix=1; shift ;;
@@ -2299,38 +2345,10 @@ cmd_doctor() {
   local found searched=0
   found=$(all_launchers) || searched=$?
 
-  # One row per launcher. `--fix` repairs first, then the rows show what is left.
   if [ "${#launchers[@]}" -gt 0 ]; then
     info ""
     info "${C_BOLD}Profiles${C_RESET}"
-    local findings kind msg name failed=0 nl=$'\n'
-    for app in "${launchers[@]}"; do
-      shown name "$(bundle_name "$app")"
-      findings=$(launcher_findings "$app" "$found")
-      # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
-      if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
-        fix_launcher "$app" "$findings"
-        findings=$(launcher_findings "$app" "$found")
-        # Fixed is what is no longer found, whatever the repair said.
-        if [[ $nl$findings == *"${nl}fix"* ]]; then
-          failed=$((failed+1))
-        else
-          printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$name" "$(dim "— fixed")"
-        fi
-      fi
-      if [ -z "$findings" ]; then
-        [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$name"
-        continue
-      fi
-      while IFS="$(printf '\t')" read -r kind msg; do
-        [ -n "$kind" ] || continue
-        problems=$((problems+1))
-        [ "$kind" = "fix" ] && fixable=$((fixable+1))
-        printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$name" "$msg"
-      done <<EOF
-$findings
-EOF
-    done
+    for app in "${launchers[@]}"; do doctor_rows "$app" launcher_findings fix_launcher "$found"; done
   fi
 
   # A launcher in a folder that cannot be read is not seen, so its profile
@@ -2361,7 +2379,7 @@ EOF
   DOCTOR_PROBLEMS=$problems; DOCTOR_FIXABLE=$fixable
   # doctor reports; it does not fail. Only a --fix that could not fix
   # something exits non-zero.
-  [ "$fix" -eq 1 ] && [ "${failed:-0}" -gt 0 ] && return 1
+  [ "$fix" -eq 1 ] && [ "$failed" -gt 0 ] && return 1
   return 0
 }
 

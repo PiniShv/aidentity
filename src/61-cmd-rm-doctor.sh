@@ -294,13 +294,45 @@ fix_launcher() { # launcher, its findings
   [ "$rebuild" -eq 0 ] || rebuild_one "$app"
 }
 
+# What doctor says about one app: a tick, or a row for each finding. With --fix
+# it is repaired first, and the rows show what is left. Counts in cmd_doctor's
+# own problems, fixable and failed.
+doctor_rows() { # app, the function that lists its findings, the one that repairs it, [launcher list]
+  local app="$1" find="$2" repair="$3" list="${4:-}" findings kind msg name nl=$'\n'
+  shown name "$(bundle_name "$app")"
+  findings=$("$find" "$app" "$list")
+  # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
+  if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
+    "$repair" "$app" "$findings"
+    findings=$("$find" "$app" "$list")
+    # Fixed is what is no longer found, whatever the repair said.
+    if [[ $nl$findings == *"${nl}fix"* ]]; then
+      failed=$((failed+1))
+    else
+      printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$name" "$(dim "— fixed")"
+    fi
+  fi
+  if [ -z "$findings" ]; then
+    [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$name"
+    return 0
+  fi
+  while IFS="$(printf '\t')" read -r kind msg; do
+    [ -n "$kind" ] || continue
+    problems=$((problems+1))
+    [ "$kind" = "fix" ] && fixable=$((fixable+1))
+    printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$name" "$msg"
+  done <<EOF
+$findings
+EOF
+}
+
 # What the last doctor in this shell found: how many problems, and how many of
 # them --fix can mend. For a caller that runs doctor as a function (the
 # window), so it need not read the report's words.
 DOCTOR_PROBLEMS=0; DOCTOR_FIXABLE=0
 
 cmd_doctor() {
-  local problems=0 fixable=0 fix=0
+  local problems=0 fixable=0 fix=0 failed=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --fix) fix=1; shift ;;
@@ -348,38 +380,10 @@ cmd_doctor() {
   local found searched=0
   found=$(all_launchers) || searched=$?
 
-  # One row per launcher. `--fix` repairs first, then the rows show what is left.
   if [ "${#launchers[@]}" -gt 0 ]; then
     info ""
     info "${C_BOLD}Profiles${C_RESET}"
-    local findings kind msg name failed=0 nl=$'\n'
-    for app in "${launchers[@]}"; do
-      shown name "$(bundle_name "$app")"
-      findings=$(launcher_findings "$app" "$found")
-      # A line that starts with "fix". In the shell, not `printf | grep -q`: see running_in_snapshot.
-      if [ "$fix" -eq 1 ] && [[ $nl$findings == *"${nl}fix"* ]]; then
-        fix_launcher "$app" "$findings"
-        findings=$(launcher_findings "$app" "$found")
-        # Fixed is what is no longer found, whatever the repair said.
-        if [[ $nl$findings == *"${nl}fix"* ]]; then
-          failed=$((failed+1))
-        else
-          printf '  %s✓%s %s %s\n' "$C_GREEN" "$C_RESET" "$name" "$(dim "— fixed")"
-        fi
-      fi
-      if [ -z "$findings" ]; then
-        [ "$fix" -eq 1 ] || printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$name"
-        continue
-      fi
-      while IFS="$(printf '\t')" read -r kind msg; do
-        [ -n "$kind" ] || continue
-        problems=$((problems+1))
-        [ "$kind" = "fix" ] && fixable=$((fixable+1))
-        printf '  %s!%s %s — %s\n' "$C_YELLOW" "$C_RESET" "$name" "$msg"
-      done <<EOF
-$findings
-EOF
-    done
+    for app in "${launchers[@]}"; do doctor_rows "$app" launcher_findings fix_launcher "$found"; done
   fi
 
   # A launcher in a folder that cannot be read is not seen, so its profile
@@ -410,6 +414,6 @@ EOF
   DOCTOR_PROBLEMS=$problems; DOCTOR_FIXABLE=$fixable
   # doctor reports; it does not fail. Only a --fix that could not fix
   # something exits non-zero.
-  [ "$fix" -eq 1 ] && [ "${failed:-0}" -gt 0 ] && return 1
+  [ "$fix" -eq 1 ] && [ "$failed" -gt 0 ] && return 1
   return 0
 }
