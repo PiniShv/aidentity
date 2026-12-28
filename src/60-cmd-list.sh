@@ -230,25 +230,60 @@ list_json() {
   if [ "$LR_N" -eq 0 ]; then printf '[]\n'; else printf '\n]\n'; fi
 }
 
-cmd_open() {
-  local want="${1:-}"
-  [ -n "$want" ] || die "Usage: aidentity open \"<profile>\""
-  [ $# -le 1 ] || die "Unexpected argument: $2  (quote a name that has spaces)"
-  local app="$APPS_DIR/$want.app"
+# Open one launcher. A failure ends the shell, so --all and the menu run this in
+# a subshell. What it prints can come from the disk, so that goes through shown.
+open_one() { # name
+  local want app="$APPS_DIR/$1.app"
+  shown want "$1"
   [ -d "$app" ] || die "No launcher named '$want'.$(did_you_mean "$want") Run 'aidentity list' to see what exists."
   assert_ours "$app"
   # `open` reports only that the launcher started, so this said "Opening" for
   # an app that had moved or was removed, and nothing appeared.
   local src; src=$(plist_get "$app" "AIdentityTargetApp")
-  [ -d "$src" ] || die "'$want' cannot open: its app is not here any more: ${src:-(none recorded)}
+  [ -d "$src" ] || { shown src "$src"; die "'$want' cannot open: its app is not here any more: ${src:-(none recorded)}
     If you moved the app, put it in an Applications folder, then run: aidentity rebuild \"$want\"
-    If you removed it, install it again, then open '$want' again."
+    If you removed it, install it again, then open '$want' again."; }
   open "$app" || die "Could not open '$want'."
   # Braces are required here, not cosmetic. Bash folds a following multi-byte
   # character into the parameter name, so an unbraced name directly before the
   # ellipsis is read as part of the name and dies under `set -u`. A CI guard
   # enforces this, which is why the bad form is described rather than written.
   ok "Opening ${want}…"
+}
+
+cmd_open() {
+  local want="" all=0 i=0 rc=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --all|-a) all=1; shift ;;
+      -*) die "Unknown option for open: $1" ;;
+      *) [ -z "$want" ] && want="$1" || die "Unexpected argument: $1  (quote a name that has spaces)"; shift ;;
+    esac
+  done
+  [ -n "$want" ] && [ "$all" -eq 1 ] && die "Give a name or --all, not both."
+  if [ "$all" -eq 0 ]; then
+    [ -n "$want" ] || die "Usage: aidentity open \"<profile>\"   or   aidentity open --all"
+    open_one "$want"
+    return
+  fi
+
+  launcher_rows
+  [ "$LR_N" -gt 0 ] || info "No profiles to open."
+  while [ "$i" -lt "$LR_N" ]; do
+    # With other copies of its app open, a first sign-in can land in one of
+    # those, so a new profile is left out. launcher_status is not asked: when
+    # pgrep fails, it calls every profile running.
+    if [ "${LR_MAIN[$i]}" = 0 ] && [ -d "${LR_TARGET[$i]}" ] && ! profile_has_data "${LR_DATA[$i]}"; then
+      shown want "${LR_NAME[$i]}"
+      warn "'$want' was left out: it was not opened yet, and a first sign-in can land in another window.
+    Quit the other copies of its app, then run: aidentity open \"$want\""
+      rc=1
+    else
+      ( open_one "${LR_NAME[$i]}" ) || rc=1
+    fi
+    i=$((i + 1))
+  done
+  return "$rc"
 }
 
 cmd_version() { printf 'aidentity %s\n' "$AIDENTITY_VERSION"; }

@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `aidentity setup` offers the icon at its end. If you move `aidentity`, a click
   says so, and `aidentity doctor --fix` repairs the icon. The uninstaller
   removes it.
+- `aidentity open --all` opens every profile with one command, and your original
+  account too when it has a launcher. It leaves out a profile that was not
+  opened yet, because its first sign-in can land in another window, and one
+  whose app is gone. It names each of them, and exits with 1.
 - `aidentity add` and the window can make the icon for your original account.
   When `add` asks you questions, it offers that icon after the first profile
   of an app. When it does not, it prints the command. In the window, choose

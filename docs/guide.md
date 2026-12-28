@@ -62,6 +62,7 @@ Not sure what to type? [Build your recipe](https://aidentity.pinishv.com/recipes
 | Use a menu instead of typing commands | [`aidentity ui`](#aidentity-ui) |
 | Use a window instead of the terminal | [`aidentity ui --window`](#aidentity-ui---window) |
 | Open that window with a click, without Terminal | [`aidentity ui --icon`](#aidentity-ui---icon) |
+| Open all my accounts with one command | [`aidentity open --all`](#aidentity-open) |
 | Open my original account while another one runs | [Opening your original account](#opening-your-original-account-while-a-profile-runs) |
 | Tell the running windows apart | [The rough edge: Dock tiles](#the-rough-edge-dock-tiles-show-the-original-app) |
 | Quit one account and leave the others open | [`aidentity quit`](#aidentity-quit) |
@@ -396,7 +397,7 @@ The safe order is:
 2. Open the new profile and sign in.
 3. Open the other windows again.
 
-After that first sign-in, each profile stays signed in on its own. `add` and `setup` print the same advice when the app is already open.
+After that first sign-in, each profile stays signed in on its own. `add` and `setup` print the same advice when the app is already open. [`aidentity open --all`](#aidentity-open) leaves a new profile out for this reason.
 
 ---
 
@@ -446,7 +447,7 @@ Type `aidentity` and a command. Put a name that has a space in quotes, like `"Cl
 | [`ui [--window]`](#aidentity-ui) | | A menu in your terminal: open, quit, add, rename, recolour or remove profiles with one key. `--window` shows a window instead, and `--icon` makes an app icon that opens it. |
 | [`add [app]`](#aidentity-add) | | Create one profile directly. |
 | [`list`](#aidentity-list) | `ls` | Show every profile and whether it is running. `--json` prints it for scripts. |
-| [`open NAME`](#aidentity-open) | | Open a profile from Terminal. |
+| [`open NAME`](#aidentity-open) | | Open a profile from Terminal. `--all` opens every one. |
 | [`quit NAME`](#aidentity-quit) | | Quit one profile's copy of the app. The other copies keep running. |
 | [`rename OLD NEW`](#aidentity-rename) | `mv` | Rename a profile. It stays signed in. |
 | [`set NAME`](#aidentity-set) | `modify`, `edit` | Change a profile's look or launch settings. |
@@ -667,8 +668,14 @@ Every object has every key, in this order:
 Opens a profile from Terminal, instead of double-clicking it in Finder.
 
 ```bash
-aidentity open "Claude Work"
+aidentity open "Claude Work"    # one profile
+aidentity open --all            # every profile
 ```
+
+- **`--all` opens your original account too,** if you made a [Main launcher](#opening-your-original-account-while-a-profile-runs) for it. A profile that already runs comes forward, [as when you click its icon](#what-happens-when-i-click-a-profile-that-is-already-open).
+- **It leaves out a profile that was not opened yet.** Its first sign-in can land in another window, so [open that one on its own](#signing-in-to-a-new-profile) first. `aidentity` cannot see whether an account is signed in. So a profile that you opened once, but did not sign in to, opens with the others.
+- **It leaves out a profile whose app is gone,** and says how to fix it.
+- It names each profile it leaves out, opens the others and exits with 1. When everything opened, it exits with 0.
 
 ### `aidentity quit`
 

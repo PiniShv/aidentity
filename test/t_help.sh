@@ -159,6 +159,7 @@ no_action "restore --all --help" restore --all --help
 no_action "restore NAME --help" restore "Fake Gone" --help
 no_action "doctor --fix --help" doctor --fix --help
 no_action "open NAME --help" open "Fake Safe" --help
+no_action "open --all --help" open --all --help
 no_action "list --json --help" list --json --help
 no_action "setup --help" setup --help
 no_action "apps --help" apps --help
