@@ -46,7 +46,7 @@ assert_rc "list --json exits 0" 0 "$RUN_RC" "$RUN_ERR"
 assert_eq "stdout parses as JSON, one object per launcher" "5" "$(json_get "$J" 'd.length')"
 assert_eq "every object has the same keys, in the same order" "true" \
   "$(json_get "$J" 'd.every(function (o) { return Object.keys(o).join() === arg; })' \
-     "name,app,app_path,profile,data_dir,main,status,badge,color,built_by,args,env,own_extensions")"
+     "name,app,app_path,profile,data_dir,main,status,badge,color,built_by,args,env,own_extensions,usage")"
 assert_eq "name survives quotes, a backslash, a tab and UTF-8" "true" \
   "$(json_get "$J" 'byName(arg) !== undefined' "$ODD")"
 assert_eq "app is the app's name" "Wëird \"Q\" \\ Tab	App" "$(json_get "$J" 'byName(arg).app' "$ODD")"
@@ -165,6 +165,89 @@ assert_contains "under UTF-8, list shows a C1 control as ?" "$RUN_OUT" "Csi ?31m
 assert_not_contains "so it does not reach the terminal" "$RUN_OUT" $'\xc2\x9b'
 ai rm "$C1_NAME" -y
 assert_no_dir "rm takes that name too" "$APPS/$C1_NAME.app"
+
+# --- what a Claude account used of its plan, from Claude's own notes
+
+# [5-hour, weekly, credits] of a launcher, or null.
+used() {
+  ai_stdout list --json
+  json_get "$RUN_OUT" '(function (u) { return u && [u.five_hour, u.weekly, u.credits]; })(byName(arg).usage)' "${1:-Fake Busy}"
+}
+assert_eq "a profile with no notes has no usage" "null" "$(used)"
+ai list
+assert_not_contains "and no line for it" "$RUN_OUT" "usage"
+usage_file "$BUSY_DATA" 3 a '"fh":1,"sd":2,"xu":3' 1 a '"fh":34.5,"sd":60.4,"xu":12.2'
+assert_eq "the newest notes count, in whole percent" "[35,60,12]" "$(used)"
+ai_stdout list --json
+assert_eq "with their time, in seconds" "true" \
+  "$(json_get "$RUN_OUT" 'Math.abs(Date.now() / 1000 - byName("Fake Busy").usage.as_of) < 120')"
+# The time of a note, as people read it.
+noted() { LC_ALL=C /bin/date -r "$(json_get "$RUN_OUT" "byName('Fake Busy').usage.$1")" '+%d %b %H:%M'; }
+USED_LINE="   usage    as of $(noted as_of): 5-hour 35% · weekly 60% · credits 12%"
+ai list
+assert_contains "the plain list says the same, and when" "$RUN_OUT" "$USED_LINE"$'\n'
+LC_ALL=de_DE.UTF-8 ai list
+assert_contains "and in a language with a decimal comma" "$RUN_OUT" "$USED_LINE"$'\n'
+usage_file "$BUSY_DATA" 3 a '"fh":1,"sd":2,"xu":77' 1 a '"fh":18,"sd":9'
+assert_eq "most notes leave out the credits: the last ones count" "[18,9,77]" "$(used)"
+usage_file "$BUSY_DATA" 3 a '"fh":1,"sd":2,"xu":77' 1 b '"fh":18,"sd":9'
+assert_eq "but not those of another organisation" "[18,9,null]" "$(used)"
+usage_file "$BUSY_DATA" 5 a '"fh":1,"xu":77' 3 b '"fh":2,"xu":88' 1 a '"fh":18,"sd":9'
+assert_eq "also when the account went to another one and back" "[18,9,77]" "$(used)"
+# In the first hours of a month there are no credits this old that still count.
+if [ "$(/bin/date -u +%d%H)" -ge 0103 ]; then
+  usage_file "$BUSY_DATA" 10800 a '"xu":77' 1 a '"fh":18,"sd":9'
+  ai_stdout list --json
+  assert_eq "credits noted hours before the rest keep their own time" "10799" \
+    "$(json_get "$RUN_OUT" '(function (u) { return u.as_of - u.credits_as_of; })(byName("Fake Busy").usage)')"
+  USED_LINE="   usage    as of $(noted as_of): 5-hour 18% · weekly 9% · credits 77% ($(noted credits_as_of))"
+  ai list
+  assert_contains "and the plain list shows it" "$RUN_OUT" "$USED_LINE"$'\n'
+  usage_file "$BUSY_DATA" 7000 a '"xu":77' 1 a '"fh":18,"sd":9'
+  ai_stdout list --json
+  USED_LINE="   usage    as of $(noted as_of): 5-hour 18% · weekly 9% · credits 77%"
+  ai list
+  assert_contains "less than two hours are not worth a second time" "$RUN_OUT" "$USED_LINE"$'\n'
+fi
+# A number older than its limit's whole period is not true any more.
+usage_file "$BUSY_DATA" 17940 a '"fh":100,"sd":9'
+assert_eq "for 5 hours the 5-hour limit counts" "[100,9,null]" "$(used)"
+usage_file "$BUSY_DATA" 18060 a '"fh":100,"sd":9'
+assert_eq "after that it is left out" "[null,9,null]" "$(used)"
+usage_file "$BUSY_DATA" 518400 a '"fh":100,"sd":9'
+assert_eq "after 6 days the weekly one still counts" "[null,9,null]" "$(used)"
+usage_file "$BUSY_DATA" 604860 a '"fh":100,"sd":9'
+assert_eq "after 7 days it does not, and nothing is left" "null" "$(used)"
+MONTH_AGE=$(($(/bin/date +%s) - $(/bin/date -j -u -f %Y%m%d%H%M%S "$(/bin/date -u +%Y%m)01000000" +%s)))
+usage_file "$BUSY_DATA" "$MONTH_AGE" a '"xu":5'
+assert_eq "credits count from the first second of the month" "[null,null,5]" "$(used)"
+usage_file "$BUSY_DATA" $((MONTH_AGE + 3600)) a '"xu":5'
+assert_eq "and not from the month before" "null" "$(used)"
+usage_file "$BUSY_DATA" 2 a '"fh":18' -3600 a '"fh":99'
+assert_eq "a note from the future does not count" "[18,null,null]" "$(used)"
+usage_file "$BUSY_DATA" 1 a '"fh":1e999,"sd":1.2.3,"xu":1e2'
+assert_eq "nor what is no percentage, and the output still parses" "[null,null,100]" "$(used)"
+usage_file "$BUSY_DATA" 1 a '"fh":35'
+NOTES=$(cat "$BUSY_DATA/plan-usage-history.json")
+printf '%s' "${NOTES%5*}" > "$BUSY_DATA/plan-usage-history.json"
+assert_eq "a number that was cut off is not shown" "null" "$(used)"
+printf '%s' "${NOTES/:2,/:3,}" > "$BUSY_DATA/plan-usage-history.json"
+assert_eq "nor a file of another version" "null" "$(used)"
+printf '{"version":2,}{"t":"x","u":{"fh":}} $(id)' > "$BUSY_DATA/plan-usage-history.json"
+ai_stdout list --json
+assert_eq "a file that is not understood gives nothing, and no message" "0::null" \
+  "$RUN_RC:$RUN_ERR:$(json_get "$RUN_OUT" 'byName("Fake Busy").usage')"
+rm -f "$BUSY_DATA/plan-usage-history.json"
+# A main launcher opens Claude's own account, whose folder is Claude's.
+usage_file "$HOME/Library/Application Support/Claude" 1 a '"fh":7,"sd":8'
+assert_eq "a main launcher of another app does not show Claude's" "null" "$(used "Fake Main")"
+CLAUDE_APP="$SRC/Claudette.app"
+make_electron_app "$CLAUDE_APP"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.anthropic.claudefordesktop" "$CLAUDE_APP/Contents/Info.plist"
+ai add "$CLAUDE_APP" --main
+assert_eq "Claude's main launcher does" "[7,8,null]" "$(used "Claudette Main")"
+ai rm "Claudette Main" -y
+rm -rf "$CLAUDE_APP" "$HOME/Library/Application Support/Claude"
 
 for l in "$ODD" "Fake Busy" "Gone Lost"; do ai rm "$l" --purge -y; done
 AIDENTITY_DATA_ROOT="$VSC_DATA" ai rm "Codey Ext" --purge -y

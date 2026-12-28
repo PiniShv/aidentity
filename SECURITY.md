@@ -74,6 +74,12 @@ Read this before deciding whether a finding is a bug.
   session on your disk. Treat it accordingly. A profile folder that `rm --purge`,
   `prune` or the uninstaller moved to the Trash keeps that session until the
   Trash is emptied.
+- **It reads one note that Claude Desktop keeps.** To show how much of its plan
+  an account has used, `list`, `ui` and `ui --window` read
+  `plan-usage-history.json` in the folder of a Claude profile, or in Claude's
+  own folder for a Main launcher. The file holds percentages, times and an
+  organisation ID. Only the percentages and their times are shown, and nothing
+  is sent anywhere. The account's cookies and sign-in are never read for this.
 - **A launcher runs an app you already trust.** aidentity adds a
   `--user-data-dir` argument to an app that is already installed, plus any
   per-profile settings you chose from a short allowlist. It does not inject

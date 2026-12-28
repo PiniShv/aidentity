@@ -398,6 +398,22 @@ ai rm "Quitty Work" --purge -y
 rm -f "$UI_QFIFO"
 assert_eq "the quit group's launcher is gone" "3" "$(count_launchers)"
 
+# --- what the selected account used of its plan
+
+usage_file "$DATA/fake-alpha" 1 a '"fh":35,"sd":60,"xu":12'
+ui_run_menu 24 100 'q'
+assert_contains "the selected profile's usage is under the list" "$(ui_frame)" \
+  ": 5-hour 35% · weekly 60% · credits 12%"
+ui_run_menu 24 100 'jq'
+assert_not_contains "and not for a profile that has none" "$(ui_frame)" "Usage as of"
+ui_run_menu 7 80 'q'
+assert_contains "it stands after the count of rows out of view" "$(ui_frame)" "1 more below · Usage as of "
+assert_contains "with the time before the numbers, so a cut line keeps it" "$(ui_frame)" ": 5-hour 35%"
+ui_new_notes() { usage_file "$DATA/fake-alpha" 1 a '"fh":44'; } # run by name from ui_feed (a ! chunk)
+ui_run_menu 24 100 '<5-hour 35%>!ui_new_notes;<5-hour 44%>q'
+assert_contains "an open menu shows new numbers without a key" "$RUN_OUT" ": 5-hour 44%"
+rm -f "$DATA/fake-alpha/plan-usage-history.json"
+
 # --- narrow windows, long lists
 
 ui_run_menu 20 40 'q'
@@ -651,7 +667,8 @@ before=$(flags)
 /usr/bin/perl -e "\$SIG{INT} = q(DEFAULT); exec @ARGV" "$1" "$2" ui <&0 & p=$!
 waitfor "?1049h" 0
 case "$3" in
-  WINCH) o=$(size); stty rows 12 cols 40 </dev/tty; waitfor "[2;1H 3 profiles" "$o"; kill -TERM $p ;;
+  WINCH*) [ "$3" = WINCH ] || { waitfor "quit" 0; sleep 0.5; }
+         o=$(size); stty rows 12 cols 40 </dev/tty; waitfor "[2;1H 3 profiles" "$o"; kill -TERM $p ;;
   TSTP)  o=$(size); kill -TSTP $p; waitfor "?1049l" "$o"
          # It leaves the screen first and stops after that. A CONT in between is lost.
          i=0; while [ "$i" -lt 800 ]; do case "$(/bin/ps -o stat= -p $p)" in T*) break ;; esac; sleep 0.05; i=$((i + 1)); done
@@ -760,6 +777,15 @@ UI_AFTER_RESIZE=${RUN_OUT##*"${ESC}[2;1H "}
 assert_contains "a resize redraws the menu at once, in the narrow layout" "$UI_AFTER_RESIZE" "3 profiles · 0 running"
 assert_not_contains "without the badge column" "$UI_AFTER_RESIZE" "[A]"
 assert_eq "and the terminal comes back" "same" "$RUN_FLAGS"
+
+# A resize at the wait for a key: the handler runs inside the read, whose IFS
+# is empty.
+usage_file "$DATA/fake-alpha" 1 a '"fh":35'
+ui_signal WINCH2
+rm -f "$DATA/fake-alpha/plan-usage-history.json"
+UI_AFTER_RESIZE=${RUN_OUT##*"${ESC}[2;1H "}
+assert_contains "a resize at the wait for a key redraws the menu too" "$UI_AFTER_RESIZE" "3 profiles · 0 running"
+assert_contains "with the usage of the selected profile" "$UI_AFTER_RESIZE" ": 5-hour 35%"
 
 ui_signal TSTP
 STOPS=${RUN_OUT//"${ESC}[?1049l"/$'\001'}; STOPS=${STOPS//[!$'\001']/}

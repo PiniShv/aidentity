@@ -34,6 +34,7 @@ assert_eq "a badge is passed on" "A" "$(wj 'd.profiles[0].badge')"
 assert_eq "a colour is passed as hex" "12A594" "$(wj 'd.profiles[0].color')"
 assert_eq "the app and the profile are named apart" "Fake|Alpha" "$(wj 'd.profiles[0].app + "|" + d.profiles[0].profile')"
 assert_eq "a profile that never ran says so" "signed out / new" "$(wj 'd.profiles[0].status')"
+assert_eq "and has no usage to show" "null" "$(wj 'd.profiles[0].usage')"
 assert_eq "each profile has an id, and the two differ" "true" \
   "$(wj '/^dir:[0-9]+:[0-9]+$/.test(d.profiles[0].id) && d.profiles[0].id !== d.profiles[1].id')"
 assert_eq "no data folder or app path goes to the page with a profile" "false" \
@@ -560,6 +561,10 @@ wo() { json_get "$WIN_OUT" "$1"; }
 ai restore "Fake Gone"
 printf 'gone session\n' > "$DATA/fake-gone/Cookies"
 printf 'alpha session\n' > "$DATA/fake-alpha/Cookies"
+# Credits from hours before the rest. The first hours of a month have none.
+WIN_OLD=true; WIN_OLD_AGE=10800
+[ "$(/bin/date -u +%d%H)" -ge 0103 ] || { WIN_OLD=false; WIN_OLD_AGE=2; }
+usage_file "$DATA/fake-alpha" "$WIN_OLD_AGE" a '"xu":12' 1 a '"fh":35,"sd":60'
 # A problem that Check finds and Fix can fix: other users can read the folder.
 chmod 755 "$DATA/fake-alpha"
 WIN_ODD_APP='<b>Bold & "Q"'
@@ -599,6 +604,8 @@ cat > "$WIN_DRIVER" <<'DRIVER'
         btn("remove", "Fake Alpha").getAttribute("aria-label");
       seen.version = /^v[0-9]/.test($1("#ver").textContent);
       seen.icon = $1(".card .icon").tagName;
+      seen.usage = texts(".card .use label").replace(/ \(.*\)/, "") + "|" + all(".card meter").map(function (m) { return m.value; }).join();
+      seen.old = /Usage credits \(.*[0-9].*\)/.test(texts(".card .use label"));
       // Requests the page itself never makes: the host must turn each one down.
       raw(9001, "bogus", []);
       raw(9002, "do", ["open", "a", "b", "c", "d", "e", "f", "g", "h"]);
@@ -766,6 +773,9 @@ if win_ran "the window opens, does a person's work and closes"; then
   assert_eq "each button says whose it is" "Open Fake Alpha|Remove Fake Alpha" "$(wo 'd.labels')"
   assert_eq "it shows the version" "true" "$(wo 'd.version')"
   assert_eq "a launcher's icon arrives as a picture" "IMG" "$(wo 'd.icon')"
+  assert_eq "the one card with usage has a bar for each limit, with its number" \
+    "5-hour limit35%,Weekly · all models60%,Usage credits12%|35,60,12" "$(wo 'd.usage')"
+  assert_eq "and credits noted hours before the rest show their own time" "$WIN_OLD" "$(wo 'd.old')"
   assert_eq "the host turns down a request of a wrong shape: kind, count, control character, type, length" \
     "-3,-3,-3,-3,-3" "$(wo 'd.shape')"
   assert_eq "words full of shell signs reach aidentity as words, and are refused there" "3" "$(wo 'd.shell')"

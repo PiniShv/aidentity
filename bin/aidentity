@@ -1798,6 +1798,65 @@ status_for_people() {
   esac
 }
 
+# How much of its plan a Claude account had used when Claude last wrote it
+# down: a file of percentages in the profile's folder, or in Claude's own for a
+# main launcher. It holds no sign-in, no reset times and no amounts, and nothing
+# here asks a server for them. So a number is left out only once its limit must
+# have been reset: after 5 hours, after 7 days, and for the credits after the
+# month (UTC). Claude can change the file with any release; what is not
+# understood is left out too. Sets USAGE, for people ("" for nothing to show),
+# and USAGE_JSON; the caller makes both local.
+plan_usage() { # app, data dir, main (1 or 0) -> USAGE, USAGE_JSON
+  local f="$2" out at five week credits credits_at
+  USAGE=""; USAGE_JSON=null
+  [ "$3" != 1 ] || f="$HOME/Library/Application Support/Claude"
+  f="$f/plan-usage-history.json"
+  [ -f "$f" ] || return 0
+  [ "$3" != 1 ] || [ "$(bundle_id "$1")" = "com.anthropic.claudefordesktop" ] || return 0
+  # One sample to a record, the newest last. Most have no credits (xu): then the
+  # last ones noted for the same organisation count. In the C locale, because a
+  # decimal comma would cut 34.6 to 34. A number too large for a percentage, or
+  # a time that is not in the last 31 days, is not one that Claude wrote.
+  out=$(LC_ALL=C awk -v clock="$(/bin/date -u '+%s %d %H %M %S')" '
+    function num(k) {
+      return match($0, "\"" k "\":[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?(,|$)") ? substr($0, RSTART + length(k) + 3, RLENGTH - length(k) - 3) + 0 : ""
+    }
+    function used(v, seen, since) { return v != "" && v < 1e6 && seen > since ? int(v + 0.5) : "null" }
+    BEGIN {
+      RS = "}"; split(clock, c, " "); now = c[1]
+      month = now - (c[2] - 1) * 86400 - c[3] * 3600 - c[4] * 60 - c[5]
+    }
+    NR == 1 && !/"version":2,/ { exit }
+    # A record counts once another one follows it: a file that was cut off can
+    # end inside a number.
+    { rest = $0; $0 = held; held = rest; at = num("t") / 1000 }
+    at > now - 2678400 && at < now + 60 {
+      org = match($0, /"org":[^,]*/) ? substr($0, RSTART, RLENGTH) : ""
+      t = at; fh = num("fh"); sd = num("sd")
+      if (num("xu") != "") { xu[org] = num("xu"); xt[org] = t }
+    }
+    END {
+      x = used(xu[org], xt[org], month - 1)
+      r = used(fh, t, now - 18000) " " used(sd, t, now - 604800) " " x
+      if (r != "null null null") print int(t), r, (x == "null" ? x : int(xt[org]))
+    }' "$f" 2>/dev/null)
+  [ -n "$out" ] || return 0
+  read -r at five week credits credits_at <<EOF
+$out
+EOF
+  USAGE_JSON="{\"five_hour\":$five,\"weekly\":$week,\"credits\":$credits,\"as_of\":$at,\"credits_as_of\":$credits_at}"
+  [ "$five" = null ] || USAGE="5-hour $five%"
+  [ "$week" = null ] || USAGE="${USAGE:+$USAGE · }weekly $week%"
+  if [ "$credits" != null ]; then
+    USAGE="${USAGE:+$USAGE · }credits $credits%"
+    # Claude notes them less often: much older ones have a time of their own.
+    [ $((at - credits_at)) -le 7200 ] || USAGE="$USAGE ($(LC_ALL=C /bin/date -r "$credits_at" '+%d %b %H:%M'))"
+  fi
+  # The time is part of it, or an old number reads as today's. It comes first,
+  # because the menu cuts a long line at its end.
+  USAGE="as of $(LC_ALL=C /bin/date -r "$at" '+%d %b %H:%M'): $USAGE"
+}
+
 # Text from the disk or from a file as a person sees it, into the variable
 # named $1: each control character becomes "?", so an escape sequence cannot
 # reach the terminal. The text is read as UTF-8 whatever the locale: under C,
@@ -1863,7 +1922,7 @@ cmd_list() {
   if [ "$json" -eq 1 ]; then list_json; return; fi
 
   # One look at the processes for all the rows. Disk text goes through shown.
-  local i=0 label app profile data status ex sw envs STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 label app profile data status ex sw envs USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   launcher_rows
   [ "$LR_N" -eq 0 ] || proc_snapshot
   while [ "$i" -lt "$LR_N" ]; do
@@ -1881,8 +1940,10 @@ cmd_list() {
     printf '   app      %s\n' "$app"
     printf '   profile  %s\n' "$profile"
     printf '   status   %s\n' "$status"
+    plan_usage "${LR_TARGET[$i]}" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    [ -z "$USAGE" ] || printf '   usage    %s\n' "$USAGE"
     if [ "${LR_MAIN[$i]}" = "1" ]; then
-      printf '   data     %s\n' "$(dim "the app's own — your original account, never touched")"
+      printf '   data     %s\n' "$(dim "the app's own — your original account, never changed")"
     else
       shown data "${LR_DATA[$i]}"
       printf '   data     %s\n' "$(dim "$data")"
@@ -1919,10 +1980,14 @@ cmd_list() {
 #   env             names of launch variables, never their values: a value
 #                   may be a token or a password
 #   own_extensions  true when a VS Code-style app has its own extensions folder
+#   usage           what a Claude account has used of its plan, in percent:
+#                   five_hour, weekly and credits, and when Claude noted that,
+#                   in seconds: as_of and, for the credits, credits_as_of. Each
+#                   is null if not known; usage is null if nothing is
 # Nothing else is written to stdout, so the output always parses: warnings go
 # to stderr and there is no colour. No launchers prints [].
 list_json() {
-  local i=0 app target main ex obj STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 app target main ex obj USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   launcher_rows
   [ "$LR_N" -eq 0 ] || proc_snapshot
   while [ "$i" -lt "$LR_N" ]; do
@@ -1948,10 +2013,12 @@ list_json() {
     obj="$obj,\"args\":$(json_lines "$(extras_lines arg "$ex")")"
     obj="$obj,\"env\":$(json_lines "$(extras_lines env "$ex" | sed 's/=.*//')")"
     if [ -n "$(extras_lines ext "$ex")" ]; then
-      obj="$obj,\"own_extensions\":true}"
+      obj="$obj,\"own_extensions\":true"
     else
-      obj="$obj,\"own_extensions\":false}"
+      obj="$obj,\"own_extensions\":false"
     fi
+    plan_usage "$target" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    obj="$obj,\"usage\":$USAGE_JSON}"
     if [ "$i" -eq 0 ]; then printf '[\n  %s' "$obj"; else printf ',\n  %s' "$obj"; fi
     i=$((i + 1))
   done
@@ -4803,7 +4870,7 @@ UI_MAXNAME=0
 UI_DIRSIG=""
 UI_STATSIG=""
 UI_L_APP=(); UI_L_NAME=(); UI_L_TARGET=(); UI_L_DATA=(); UI_L_MAIN=()
-UI_L_BADGE=(); UI_L_IDX=(); UI_L_STATUS=()
+UI_L_BADGE=(); UI_L_IDX=(); UI_L_STATUS=(); UI_L_USAGE=()
 
 # Escape sequences for the alternate screen and the cursor. tput knows them for
 # this terminal; the xterm ones stand in when it does not.
@@ -4984,9 +5051,11 @@ ui_clamp() {
 # rows: a look for each row took longer than the time between two refreshes
 # once there were a dozen profiles. The words are launcher_status's, as in
 # `list`. Warnings go nowhere: one on this screen would be written over the
-# menu.
+# menu. What each account has used of its plan is read here too, not by
+# ui_draw: a resize runs that inside the read of a key, whose IFS is empty and
+# whose timer can cut it short.
 ui_status_rows() {
-  local i=0 sig="" STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 sig="" USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   UI_RUNNING=0
   proc_snapshot 2>/dev/null
   while [ "$i" -lt "$UI_N" ]; do
@@ -4994,7 +5063,9 @@ ui_status_rows() {
     status_for_people
     UI_L_STATUS[i]=$STATUS
     [ "$STATUS" = "running" ] && UI_RUNNING=$((UI_RUNNING + 1))
-    sig="$sig|$STATUS"
+    plan_usage "${UI_L_TARGET[$i]}" "${UI_L_DATA[$i]}" "${UI_L_MAIN[$i]}"
+    UI_L_USAGE[i]=$USAGE
+    sig="$sig|$STATUS|$USAGE"
     i=$((i + 1))
   done
   UI_STATSIG=$sig
@@ -5013,7 +5084,7 @@ ui_load() {
   fi
   UI_WANT=""; UI_DIRSIG=""; UI_MAXNAME=0
   UI_L_APP=(); UI_L_NAME=(); UI_L_TARGET=(); UI_L_DATA=(); UI_L_MAIN=()
-  UI_L_BADGE=(); UI_L_IDX=(); UI_L_INK=(); UI_L_STATUS=()
+  UI_L_BADGE=(); UI_L_IDX=(); UI_L_INK=(); UI_L_STATUS=(); UI_L_USAGE=()
   # The names ui_sync compares, taken before the launchers are read: one that
   # comes in between then shows on the next refresh, not never.
   for app in "$APPS_DIR"/*.app; do UI_DIRSIG="$UI_DIRSIG|$app"; done
@@ -5157,7 +5228,8 @@ ui_draw() {
   fi
   while [ "$r" -le $((UI_HDR + UI_LH)) ]; do ui_put "$r" ""; r=$((r + 1)); done
 
-  # The message line: a result or a question, else how much list is out of view.
+  # The message line: a result or a question, else how much list is out of view
+  # and what the selected account has used of its plan.
   r=$((UI_HDR + UI_LH + 1))
   if [ -n "$UI_MSG" ]; then
     if [ -n "$UI_SWATCH" ] && [ -n "$C_RESET" ]; then
@@ -5165,15 +5237,14 @@ ui_draw() {
     else
       ui_fit "$UI_MSG" $((w - 1)); ui_put "$r" " ${UI_MSG_STYLE}${UI_FIT}${C_RESET}"
     fi
-  elif [ "$UI_TOP" -gt 0 ] || [ $((UI_TOP + UI_LH)) -lt "$UI_N" ]; then
-    below=$((UI_N - UI_TOP - UI_LH)); [ "$below" -ge 0 ] || below=0
+  else
+    below=$((UI_N - UI_TOP - UI_LH))
     hint=""
     [ "$UI_TOP" -eq 0 ] || hint="$UI_TOP more above"
-    [ "$below" -eq 0 ] || hint="${hint:+$hint, }$below more below"
+    [ "$below" -le 0 ] || hint="${hint:+$hint, }$below more below"
+    if [ "$UI_N" -gt 0 ] && [ -n "${UI_L_USAGE[$UI_SEL]}" ]; then hint="${hint:+$hint · }Usage ${UI_L_USAGE[$UI_SEL]}"; fi
     ui_fit "$hint" $((w - 1))
     ui_put "$r" " ${C_DIM}${UI_FIT}${C_RESET}"
-  else
-    ui_put "$r" ""
   fi
   i=0
   while [ "$i" -lt "$UI_NH" ]; do
@@ -5812,13 +5883,14 @@ uiw_id() { # data folder ("" for a main launcher), target app
 # "id" is what an action sends back with the name: see uiw_same. "icon"
 # changes when the icon file does, so the window draws an icon again only then.
 uiw_json_launchers() {
-  local i=0 app target name icon main usable badge STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
+  local i=0 app target name icon main usable badge USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   launcher_rows
   [ "$LR_N" -eq 0 ] || proc_snapshot 2>/dev/null
   printf ',"profiles":['
   while [ "$i" -lt "$LR_N" ]; do
     app=${LR_PATH[$i]}; target=${LR_TARGET[$i]}
     launcher_status "$target" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
+    plan_usage "$target" "${LR_DATA[$i]}" "${LR_MAIN[$i]}"
     badge=$(launcher_badge "$app" "$target" "${LR_PROFILE[$i]}")
     [ "${#badge}" -le 1 ] || badge=$(first_char "$badge")
     icon=$app
@@ -5829,11 +5901,11 @@ uiw_json_launchers() {
     # A name that starts with a hyphen would be read as an option.
     usable=true; case "${LR_NAME[$i]}" in -*) usable=false ;; esac
     [ "$i" -eq 0 ] || printf ','
-    printf '{"name":%s,"id":%s,"app":%s,"profile":%s,"status":%s,"main":%s,"badge":%s,"color":%s,"usable":%s,"icon":%s,"iconfile":%s}' \
+    printf '{"name":%s,"id":%s,"app":%s,"profile":%s,"status":%s,"main":%s,"badge":%s,"color":%s,"usable":%s,"usage":%s,"icon":%s,"iconfile":%s}' \
       "$(json_str "${LR_NAME[$i]}")" "$(json_str "$(uiw_id "${LR_DATA[$i]}" "$target")")" \
       "$(json_str "$name")" "$(json_str "${LR_PROFILE[$i]}")" \
       "$(json_str "$STATUS")" "$main" "$(json_str "$badge")" \
-      "$(json_str "$(launcher_color "$app" "${LR_NAME[$i]}")")" "$usable" \
+      "$(json_str "$(launcher_color "$app" "${LR_NAME[$i]}")")" "$usable" "$USAGE_JSON" \
       "$(json_str "$icon|$(/usr/bin/stat -f %m "$icon" 2>/dev/null)")" "$(json_str "$icon")"
     i=$((i + 1))
   done
@@ -6500,6 +6572,12 @@ button.primary, button.primary:hover:not(:disabled) { background: #0a5ed0; borde
   border: 1px solid var(--edge);
 }
 .dot.on { background: var(--good); border-color: var(--good); }
+.use { display: grid; gap: 6px; font-size: 12px; }
+.use label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+meter { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; }
+meter::-webkit-meter-bar { height: 6px; background: var(--line); border: 0; border-radius: 3px; }
+meter::-webkit-meter-optimum-value { background: var(--ring); border-radius: 3px; }
+meter::-webkit-meter-even-less-good-value { background: var(--bad); border-radius: 3px; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
 .row {
@@ -6838,6 +6916,29 @@ input[type=text], select {
     b.setAttribute("aria-label", label.replace("…", "") + " " + who);
     return b;
   }
+  // What a Claude account has used of its plan, with the names Claude gives the limits.
+  // A bar is blue, and red above 90%.
+  // Claude notes the credits less often: much older ones have a time of their own.
+  function usage(u) {
+    var box = el("div", "use");
+    function when(s) { return new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); }
+    var old = u.as_of - u.credits_as_of > 7200 ? " (" + when(u.credits_as_of) + ")" : "";
+    [["5-hour limit", u.five_hour], ["Weekly · all models", u.weekly], ["Usage credits" + old, u.credits]].forEach(function (x) {
+      var row, m;
+      if (typeof x[1] !== "number") return;
+      row = el("label", "", x[0]);
+      m = el("meter");
+      m.max = 100;
+      m.low = m.high = 90;
+      m.optimum = 0;
+      m.value = x[1];
+      row.appendChild(el("span", "", x[1] + "%"));
+      row.appendChild(m);
+      box.appendChild(row);
+    });
+    box.appendChild(el("p", "note", "As of " + when(u.as_of)));
+    return box;
+  }
   function card(p) {
     var name = str(p.name), running = p.status === "running", off = p.usable === false;
     var c = el("article", "card"), top = el("div", "top"), txt = el("div", "txt");
@@ -6855,6 +6956,7 @@ input[type=text], select {
     top.appendChild(icon(p));
     top.appendChild(txt);
     c.appendChild(top);
+    if (p.usage) c.appendChild(usage(p.usage));
     // Open and Quit are two buttons, each always in its own place: a button
     // that changed its meaning between two clicks would quit an app just opened.
     acts.appendChild(act("Open", "primary", "open", name, off || p.status === "app missing",
@@ -7659,7 +7761,9 @@ USAGE
   aidentity list [options]
 
 For each profile it shows the app, the profile name, where its data lives and
-its status: running, not running, not opened yet or app missing.
+its status: running, not running, not opened yet or app missing. For Claude
+Desktop it also shows how much of its plan the account has used, and when
+Claude noted that. It reads Claude's own file for this and asks no server.
 
 OPTIONS
   --json               Print one JSON array instead, with an object for each
@@ -7829,15 +7933,17 @@ USAGE
 A full-screen menu in Terminal: every profile, what is running, and keys to
 open, stop (quit a profile), add, rename, recolour, change the badge, remove,
 and run doctor. Each key runs the same command you would type, with the same
-checks. It needs a terminal; in a script, use the commands themselves or
-aidentity list --json. Press ? in the menu for its keys, and q to leave.
+checks. For a Claude account, the line under the list shows how much of its
+plan it has used. It needs a terminal; in a script, use the commands themselves
+or aidentity list --json. Press ? in the menu for its keys, and q to leave.
 
 With --window, the same profiles open in a window: a card for each profile
-with its icon, and buttons to open, quit, add, edit, remove and restore
-profiles and to run doctor. Each button runs the same command too, and the
-window shows that command and its output. Nothing listens on the network. The
-window ends when you close it, after any action that is still running. It
-needs macOS 12.3 or later and a desktop session, and no terminal.
+with its icon and, for Claude, its plan usage, and buttons to open, quit, add,
+edit, remove and restore profiles and to run doctor. Each button runs the same
+command too, and the window shows that command and its output. Nothing listens
+on the network. The window ends when you close it, after any action that is
+still running. It needs macOS 12.3 or later and a desktop session, and no
+terminal.
 
 With --icon, aidentity makes an app called aidentity in the launcher folder. A
 click on it opens the window, with no terminal. It is not a profile, so list

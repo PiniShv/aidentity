@@ -77,6 +77,12 @@ button.primary, button.primary:hover:not(:disabled) { background: #0a5ed0; borde
   border: 1px solid var(--edge);
 }
 .dot.on { background: var(--good); border-color: var(--good); }
+.use { display: grid; gap: 6px; font-size: 12px; }
+.use label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+meter { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; }
+meter::-webkit-meter-bar { height: 6px; background: var(--line); border: 0; border-radius: 3px; }
+meter::-webkit-meter-optimum-value { background: var(--ring); border-radius: 3px; }
+meter::-webkit-meter-even-less-good-value { background: var(--bad); border-radius: 3px; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
 .row {
@@ -415,6 +421,29 @@ input[type=text], select {
     b.setAttribute("aria-label", label.replace("…", "") + " " + who);
     return b;
   }
+  // What a Claude account has used of its plan, with the names Claude gives the limits.
+  // A bar is blue, and red above 90%.
+  // Claude notes the credits less often: much older ones have a time of their own.
+  function usage(u) {
+    var box = el("div", "use");
+    function when(s) { return new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); }
+    var old = u.as_of - u.credits_as_of > 7200 ? " (" + when(u.credits_as_of) + ")" : "";
+    [["5-hour limit", u.five_hour], ["Weekly · all models", u.weekly], ["Usage credits" + old, u.credits]].forEach(function (x) {
+      var row, m;
+      if (typeof x[1] !== "number") return;
+      row = el("label", "", x[0]);
+      m = el("meter");
+      m.max = 100;
+      m.low = m.high = 90;
+      m.optimum = 0;
+      m.value = x[1];
+      row.appendChild(el("span", "", x[1] + "%"));
+      row.appendChild(m);
+      box.appendChild(row);
+    });
+    box.appendChild(el("p", "note", "As of " + when(u.as_of)));
+    return box;
+  }
   function card(p) {
     var name = str(p.name), running = p.status === "running", off = p.usable === false;
     var c = el("article", "card"), top = el("div", "top"), txt = el("div", "txt");
@@ -432,6 +461,7 @@ input[type=text], select {
     top.appendChild(icon(p));
     top.appendChild(txt);
     c.appendChild(top);
+    if (p.usage) c.appendChild(usage(p.usage));
     // Open and Quit are two buttons, each always in its own place: a button
     // that changed its meaning between two clicks would quit an app just opened.
     acts.appendChild(act("Open", "primary", "open", name, off || p.status === "app missing",

@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   account too when it has a launcher. It leaves out a profile that was not
   opened yet, because its first sign-in can land in another window, and one
   whose app is gone. It names each of them, and exits with 1.
+- `aidentity list`, the menu and the window show how much of its plan each
+  Claude Desktop account has used: the 5-hour limit, the weekly limit and
+  usage credits, in percent, with the time of the numbers. They come from a
+  file that Claude keeps in the profile's folder, or in its own folder for a
+  Main launcher. aidentity only reads it, and makes no network call.
+  `list --json` has them in a new last key, `usage`.
 - `aidentity add` and the window can make the icon for your original account.
   When `add` asks you questions, it offers that icon after the first profile
   of an app. When it does not, it prints the command. In the window, choose
