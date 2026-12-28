@@ -156,6 +156,9 @@ export PATH="$SPOT_BIN:$PATH"
 LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 export BASH_ENV="$SANDBOX/bash-env.sh"
 printf 'function %s { :; }\n' "$LSREG" > "$BASH_ENV"
+# For a stub: no new process can start, which ends the shell that asked for one.
+# Real in bash 3.2. A newer one would try again for 15 seconds, then end with 254.
+printf '%s\n' 'cannot_start() { [ "${BASH_VERSINFO[0]}" -eq 3 ] || exit 254; ulimit -S -u 1; /usr/bin/true; }' >> "$BASH_ENV"
 
 # A run with BASH_ENV="$SPOT_BUSY" has a Spotlight that does not answer, and
 # need not sit out the wait for it: each sleep moves the script's clock on.

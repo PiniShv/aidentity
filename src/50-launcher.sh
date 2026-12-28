@@ -1,11 +1,15 @@
 # -------------------------------------------------------------- launcher --
 
+# 1 is no. Any other failure is no answer, as when PlistBuddy could not start: a
+# search that takes it for a no moves the data of a launcher that is there.
 is_our_launcher() {
   [ -d "$1" ] || return 1
   /usr/libexec/PlistBuddy -c "Print :$MARKER_KEY" "$1/Contents/Info.plist" >/dev/null 2>&1
 }
 
-plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null; }
+# Empty when there is no such entry, and also when the plist is broken or cannot
+# be read: PlistBuddy exits with 1 for all of these. Fails when it gave no answer.
+plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || [ $? -eq 1 ]; }
 
 # A launcher made with `add --main` opens the app's own, original account. It
 # records no data directory, and nothing ever deletes or moves the app's data.
@@ -122,30 +126,31 @@ running_in_snapshot() {
     *"user-data-dir=$1 "*|*"user-data-dir=$1$nl"*) return 0 ;;
   esac
   # The same directory under another spelling — a symlinked root, "//", a
-  # trailing slash — is the same profile: compare directory identities.
-  want=$(/usr/bin/stat -L -f '%d:%i' "$1" 2>/dev/null) || return 1
-  [ -n "$PS_IDS" ] || PS_IDS=$(proc_dir_ids "$PS_LIST")
+  # trailing slash — is the same profile: compare directory identities. A stat
+  # that gave no answer, not even its 1, counts as running too.
+  want=$(/usr/bin/stat -L -f '%d:%i' "$1" 2>/dev/null) || { [ $? -eq 1 ] && return 1; return 0; }
+  [ -n "$PS_IDS" ] || PS_IDS=$(proc_dir_ids "$PS_LIST") || return 0
   case "$PS_IDS" in *"|$want|"*) return 0 ;; esac
   return 1
 }
 
 # The identity (device:inode) of each path a process in the list names with
 # --user-data-dir, up to the next " --" or the end of its line, as "|id|id|".
-# Each distinct path is looked at once.
+# Each distinct path is looked at once. Call it in a subshell: it turns globbing
+# off. No here-document, which needs room on the disk.
 proc_dir_ids() { # process list
-  local line rest path id seen="|" ids="|"
-  while IFS= read -r line; do
+  local line rest path id seen="|" ids="|" IFS=$'\n'
+  set -f
+  for line in $1; do
     rest=$line
     while :; do
       case "$rest" in *user-data-dir=*) rest=${rest#*user-data-dir=} ;; *) break ;; esac
       path=${rest%% --*}
       case "$seen" in *"|$path|"*) continue ;; esac
       seen="$seen$path|"
-      id=$(/usr/bin/stat -L -f '%d:%i' "$path" 2>/dev/null) && ids="$ids$id|"
+      id=$(/usr/bin/stat -L -f '%d:%i' "$path" 2>/dev/null) && ids="$ids$id|" || [ $? -eq 1 ] || return 1
     done
-  done <<EOF
-$1
-EOF
+  done
   printf '%s' "$ids"
 }
 
@@ -283,10 +288,11 @@ BUILD_STAGE=""
 # stage blindly deleted the only copy of the launcher.
 SWAP_DST=""
 SWAP_PREV=""
-# Set by rename between moving a profile's data and finishing its launcher, as
-# "new path|old path": an interrupt in that window moves the data back, so the
-# old launcher still finds it.
-RENAME_UNDO=""
+# Set by rename from just before it moves a profile's data until its launcher is
+# finished: where the data goes, and where it was. An interrupt in that window
+# moves the data back, so the old launcher still finds it.
+RENAME_TO=""
+RENAME_FROM=""
 
 # Returns non-zero when something in the staging directory could not be
 # removed (a locked file), so a caller can say so instead of claiming success.
@@ -311,14 +317,13 @@ _cleanup_stage() {
 }
 
 _undo_rename() {
-  local from to
-  [ -n "$RENAME_UNDO" ] || return 0
-  from=${RENAME_UNDO%%|*}; to=${RENAME_UNDO#*|}
-  RENAME_UNDO=""
-  if [ -d "$from" ] && [ ! -e "$to" ] && mv "$from" "$to" 2>/dev/null; then
-    warn "Interrupted: the profile was moved back to $to; nothing was renamed."
+  local data="$RENAME_TO"
+  RENAME_TO=""
+  [ -d "$data" ] || return 0   # no rename, not moved yet, or back already
+  if [ ! -e "$RENAME_FROM" ] && mv "$data" "$RENAME_FROM" 2>/dev/null; then
+    warn "Interrupted: the profile was moved back to $RENAME_FROM; nothing was renamed."
   else
-    warn "Interrupted during rename. The profile data is at: $from"
+    warn "Interrupted during rename. The profile data is at: $data"
   fi
 }
 
@@ -348,7 +353,8 @@ _cleanup_import() {
   return 0
 }
 
-_on_exit() { _cleanup_stage; _undo_rename; _cleanup_update; _cleanup_import; return 0; }
+# Not to be interrupted again: a second Ctrl-C left the data of a rename moved.
+_on_exit() { trap '' INT TERM HUP; _cleanup_stage; _undo_rename; _cleanup_update; _cleanup_import; return 0; }
 trap '_on_exit' EXIT
 trap '_on_exit; exit 130' INT
 trap '_on_exit; exit 143' TERM

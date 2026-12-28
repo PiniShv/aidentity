@@ -481,9 +481,9 @@ input[type=text], select {
     rest = Array.isArray(st.restorable) ? st.restorable : [];
     if (st.restorable_ok === false) {
       rm.appendChild(el("h2", "", "Removed profiles"));
-      rm.appendChild(el("p", "muted", "A folder in " + (str(st.apps_dir) || "the launcher folder") +
-        " could not be read, so removed profiles are not listed here. Check its permissions, " +
-        "then choose Refresh."));
+      rm.appendChild(el("p", "muted", "Could not look through every launcher, so removed profiles are not " +
+        "listed here. Check that every folder in " + (str(st.apps_dir) || "the launcher folder") +
+        " can be read and that the disk is not full, then choose Refresh."));
     } else if (rest.length) {
       rm.appendChild(el("h2", "", "Removed profiles"));
       rm.appendChild(el("p", "muted", "Their launchers were removed, but their data is still here. " +

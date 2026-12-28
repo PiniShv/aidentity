@@ -313,7 +313,7 @@ act restore "$DATA/fake-gone"
 chmod 755 "$APPS/Private"; rmdir "$APPS/Private"
 assert_eq "restorable_ok is false, with nothing offered" "false 0" "$WIN_SEARCH"
 assert_rc "a restore while a launcher folder cannot be read is refused" 3 "$RUN_RC" "$RUN_OUT"
-assert_contains "and says to check the folder's permissions" "$RUN_OUT" "Check its permissions"
+assert_contains "and says what to check" "$RUN_OUT" "Check that every folder in $APPS can be read"
 assert_no_dir "and makes no launcher" "$APPS/Fake Gone.app"
 
 group "window: add"

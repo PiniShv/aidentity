@@ -234,10 +234,21 @@ assert_rc_nonzero "rename fails when the launcher cannot be rebuilt" "$REN_RC" "
 assert_dir "the launcher survives both failures" "$APPS/Fake Safe.app"
 assert_eq "its colour is unchanged" "$SAFE_COLOR" "$(plist_key "$APPS/Fake Safe.app" AIdentityColor)"
 assert_contains "rename says nothing changed" "$REN_OUT" "Nothing was changed"
+assert_not_contains "and no word of an interrupt" "$REN_OUT" "Interrupted"
 assert_file "the session was moved back by rename's roll-back" "$DATA/fake-safe/Cookies"
 assert_no_dir "no half-renamed data directory is left" "$DATA/fake-moved"
 assert_eq "no staging directory is left behind" "0" \
   "$(find "$APPS" -maxdepth 1 -name '.aidentity-build.*' | wc -l | tr -d ' ')"
+# The old launcher is opened during the build, which makes its folder again. This
+# plutil does that, and then the build fails.
+AGAIN_STUB="$SANDBOX/stub-again"; mkdir -p "$AGAIN_STUB"
+printf '%s\n' '#!/bin/sh' "mkdir -p '$DATA/fake-safe'; exit 1" > "$AGAIN_STUB/plutil"
+chmod +x "$AGAIN_STUB/plutil"
+PATH="$AGAIN_STUB:$PATH" ai rename "Fake Safe" Moved
+assert_contains "with the old folder there again, rename says where the data is" "$RUN_OUT" \
+  "The signed-in data is at: $DATA/fake-moved"
+assert_file "it is there, not inside the old folder" "$DATA/fake-moved/Cookies"
+rm -rf "$DATA/fake-moved"
 ai rm "Fake Safe" --purge -y
 
 

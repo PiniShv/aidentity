@@ -141,7 +141,7 @@ create_profile() {
     local others
     others=$(launchers_sharing "$data_dir" "$dst") || [ $? -eq 2 ] || {
       warn "Could not look through every launcher, so '$label' was not made: it might
-    share its profile directory with one. Check that $APPS_DIR can be read."
+    share its profile directory with one. $(search_help)"
       return 1; }
     if [ -n "$others" ]; then
       warn "'$label' would share its profile directory with '$others':
@@ -179,7 +179,10 @@ create_profile() {
   # AIDENTITY_DATA_ROOT differed from the shell it was made in — signed out,
   # with the real session left for prune.
   if [ "$existing_launcher" -eq 1 ] && [ "$kind" != "main" ]; then
-    local recorded; recorded=$(plist_get "$dst" AIdentityDataDir)
+    local recorded
+    recorded=$(plist_get "$dst" AIdentityDataDir) || {
+      warn "Could not read which profile folder '$label' uses, so nothing was changed. Run this again."
+      return 1; }
     if [ -n "$recorded" ] && [ "$recorded" != "$data_dir" ]; then
       dim "  Keeping its profile folder: $recorded"
       data_dir="$recorded"

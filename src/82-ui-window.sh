@@ -308,7 +308,7 @@ uiw_do() { # verb, then its words
       # Only while the folder still has no launcher, as far as can be known:
       # one may have been made for it since the list was read.
       list=$(orphan_dirs 2>/dev/null) || rc=$?
-      [ "$rc" -ne 1 ] || uiw_refuse "A folder in $(uiw_tilde "$APPS_DIR") could not be read, so restoring here is not safe now. Check its permissions, then try again."
+      [ "$rc" -ne 1 ] || uiw_refuse "Could not look through every launcher, so restoring here is not safe now. $(search_help)"
       case "$nl$list$nl" in
         *"$nl$1$nl"*) ;;
         *) uiw_refuse "That profile is not in the list of removed profiles any more: it has a launcher again, or its folder was moved. The list is up to date now." ;;
