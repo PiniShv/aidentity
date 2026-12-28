@@ -194,9 +194,11 @@ An app can take extra accounts if it is built on **Chromium** or **Electron**. C
 | ChatGPT Classic | **No** | `com.openai.chat`. A native Swift app. See below. |
 
 - **Verified** means two accounts were signed in at once, checked by hand.
-- **Tested** means a second copy started next to the first and kept its data in its own folder. Signing in to two accounts has not been checked by hand yet.
+- **Tested** means a second copy started next to the first and kept its app data in its own folder. Signing in to two accounts has not been checked by hand yet.
 - **Detected** means the app has the Chromium or Electron structure that `aidentity` looks for, but it has not been tested.
 - **No** means it cannot work: the app is native, or it ignores the separate folder.
+
+Claude Desktop and ChatGPT also keep some files outside the profile folder. [All profiles share those](#does-it-work-with-claude-code-or-other-command-line-tools).
 
 `aidentity apps` lists every app with the right structure, including the few that ignore the separate folder. If an app misbehaves, [open an issue](https://github.com/PiniShv/aidentity/issues) and the table gets fixed.
 
@@ -214,7 +216,7 @@ Apps written in Swift or AppKit have no `--user-data-dir` option, because they h
 
 ## How it works
 
-Chromium and Electron apps keep a lock inside their own data folder. The lock stops the app from starting a second time. A start-up option, `--user-data-dir`, tells the app to use a different data folder. With a different folder, the app never sees the first lock, so it simply starts. Each start is a separate *instance*: the same app, running again on its own. Nothing on disk is copied. Cookies and sign-in data live in that data folder, so each folder keeps its own account.
+Chromium and Electron apps keep a lock inside their own data folder. The lock stops the app from starting a second time. A start-up option, `--user-data-dir`, tells the app to use a different data folder. With a different folder, the app never sees the first lock, so it simply starts. Each start is a separate *instance*: the same app, running again on its own. Nothing on disk is copied. Cookies and sign-in data live in that data folder, so each folder keeps its own account. Some apps also keep files outside it, and [all profiles share those](#does-it-work-with-claude-code-or-other-command-line-tools).
 
 `aidentity` builds a **profile** for each extra account: a small launcher app and its own data folder. The launcher opens the app you already have, with that folder.
 
@@ -584,7 +586,7 @@ The app can be a name or a path. Names are not case-sensitive. Without an app or
 | `--badge X` | One character for the icon badge. Default: the first letter of the name. |
 | `--color NAME` | `blue` `green` `orange` `purple` `teal` `pink` `red` `yellow` `gray` `graphite` (`grey` and `black` also work), or six hex digits such as `2E7DF6`, without `#`. Default: a colour picked from the name, so a profile always looks the same. |
 | `--no-badge` | Use the app's own icon, unchanged, with your profile's name. |
-| `--seed` | Claude Desktop only. Copy your `claude_desktop_config.json` (your MCP servers) into the new profile. After that, the two configs are separate. |
+| `--seed` | Claude Desktop only. Copy your `claude_desktop_config.json` (your MCP servers and app settings) into the new profile. After that, the two configs are separate. |
 | `--main` | Build a launcher for your **original** account instead. It is named `<App> Main` unless you pass `--profile`. See [Opening your original account](#opening-your-original-account-while-a-profile-runs). |
 | `--arg SWITCH` | Pass a start-up option (a *switch*) to the app every time. Repeat it for more. See [Per-profile settings](#per-profile-settings). |
 | `--env NAME=VALUE` | Set an environment variable for this profile. Repeat it for more. |
@@ -1152,9 +1154,21 @@ Yes, as long as you have not emptied the Trash. `rm --purge`, `prune` and the un
 
 ### Does it work with Claude Code or other command-line tools?
 
-No, and it does not need to. `aidentity` works on desktop apps. Command-line tools keep their sign-in in other ways, and many have their own way to use several accounts.
+Not with the tools themselves: `aidentity` works on desktop apps. Command-line tools keep their sign-in in other ways, and many have their own way to use several accounts.
 
-One related point. Claude Desktop keeps its MCP server list inside the data folder, so a new profile starts with none. `--seed` copies your config across as a starting point. After that, the two are separate.
+Some desktop apps run such a tool inside them. That tool keeps its files in your home folder, not in the profile, so all profiles share them:
+
+- Claude Desktop's Code tab uses `~/.claude` and `~/.claude.json`, for settings, memory and saved sessions.
+- ChatGPT's coding features use `~/.codex`. Their saved sign-in is shared too, so two ChatGPT profiles may not stay on two accounts there. This has not been checked by hand yet.
+
+**Two Claude profiles on one Git repository.** Claude Desktop can give a Code session its own worktree (a second working folder of the repository). One profile can delete a worktree that Claude made for the other, if it has no uncommitted work and has had no Git activity for about a day. Your commits stay. Files that Git ignores, such as `.env`, are deleted with the folder.
+
+To stop this:
+
+- Give each profile its own **Worktree location**, in Claude Desktop's settings for Claude Code. This protects new worktrees.
+- Older worktrees stay where they are. Protect one with `git worktree lock <folder>`, run inside the repository, and undo that with `git worktree unlock <folder>`.
+
+Claude Desktop's own MCP server list is different: it is inside the data folder, so a new profile starts with none. `--seed` copies your config file across as a starting point. After that, the two are separate. The copy holds your app settings too: if you have set a Worktree location, give the new profile a different one.
 
 ### Is this against the terms of service?
 
