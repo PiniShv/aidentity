@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `doctor` no longer offers it for a launcher that it leaves alone.
 - The menu ends when its Terminal window is closed. It could stay in the
   background.
+- Resizing the window while the menu is open could kill the menu, freeze it,
+  end it with an error, or leave it drawn at the old size. It now redraws
+  within about a second.
 - The menu shows an error of more than one line in full. In a narrow window,
   the question before it removes a profile names that profile, and the key to
   cancel.

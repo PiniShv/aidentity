@@ -676,6 +676,10 @@ case "$3" in
   INT2)  waitfor "quit" 0; sleep 1.7; kill -INT $p
          # A menu that lost the signal is killed, so none is left running.
          /usr/bin/perl -e "sleep 10; kill 9, $p" </dev/null >/dev/null 2>&1 & w=$! ;;
+  LATEWINCH) waitfor "quit" 0; sleep 0.8; o=$(size); stty cols 40 </dev/tty
+         # No TERM when the redraw never came: bash can run a trap that was cut
+         # short again with the next signal, and draw the screen late.
+         if waitfor "[2;1H 3 profiles" "$o"; then kill -TERM $p; else kill -KILL $p; fi ;;
   HELP)  waitfor "this help" 0; sleep 0.5; kill -TERM $p ;;
   *)     waitfor "quit" 0; sleep 0.5; kill -"$3" $p ;;
 esac
@@ -756,7 +760,7 @@ assert_rc "Ctrl-C while the menu waits for a key ends it with 130" 130 "$RUN_RC"
 assert_eq "and gives the terminal back" "same" "$RUN_FLAGS"
 
 # And just before that wait runs out: bash 3.2 runs the trap inside the read,
-# and the read's 2-second timer jumped back into it, so Ctrl-C was lost. A slow
+# and the read's timer jumped back into it, so Ctrl-C was lost. A slow
 # stty when the settings are put back stands in for a busy machine.
 UI_SLOWSTTY="$SANDBOX/ui-slowstty"
 mkdir -p "$UI_SLOWSTTY"
@@ -764,6 +768,20 @@ printf '#!/bin/sh\ncase "$1" in gfmt1:*) sleep 0.5 ;; esac\nexec /bin/stty "$@"\
 chmod +x "$UI_SLOWSTTY/stty"
 PATH="$UI_SLOWSTTY:$PATH" ui_signal INT2
 assert_rc "Ctrl-C as the wait for a key runs out ends the menu with 130" 130 "$RUN_RC" "$RUN_OUT"
+assert_eq "and gives the terminal back" "same" "$RUN_FLAGS"
+
+# A resize near the end of a wait. A redraw from a WINCH trap ran inside the
+# read, and the timer jumped out of it half way: the menu was killed, froze or
+# kept the old width. Here the stty that reads the size is so slow that such a
+# redraw outlasts the wait, even on a busy machine. Only the width changes: a
+# second signal would redraw what the first one lost.
+UI_SLOWSIZE="$SANDBOX/ui-slowsize"
+mkdir -p "$UI_SLOWSIZE"
+printf '#!/bin/sh\ncase "$1" in size) sleep 1.5 ;; esac\nexec /bin/stty "$@"\n' > "$UI_SLOWSIZE/stty"
+chmod +x "$UI_SLOWSIZE/stty"
+PATH="$UI_SLOWSIZE:$PATH" ui_signal LATEWINCH
+assert_contains "a resize near the end of a wait for a key redraws the menu" "$RUN_OUT" "${ESC}[2;1H 3 profiles"
+assert_rc "and the menu is still there for TERM to end" 143 "$RUN_RC" "$RUN_OUT"
 assert_eq "and gives the terminal back" "same" "$RUN_FLAGS"
 
 # Ctrl-C at a wait for a key on the normal screen, here the doctor's: bash 3.2
@@ -774,12 +792,11 @@ assert_eq "and gives the terminal back" "same" "$RUN_FLAGS"
 
 ui_signal WINCH
 UI_AFTER_RESIZE=${RUN_OUT##*"${ESC}[2;1H "}
-assert_contains "a resize redraws the menu at once, in the narrow layout" "$UI_AFTER_RESIZE" "3 profiles · 0 running"
+assert_contains "a resize redraws the menu, in the narrow layout" "$UI_AFTER_RESIZE" "3 profiles · 0 running"
 assert_not_contains "without the badge column" "$UI_AFTER_RESIZE" "[A]"
 assert_eq "and the terminal comes back" "same" "$RUN_FLAGS"
 
-# A resize at the wait for a key: the handler runs inside the read, whose IFS
-# is empty.
+# A resize at the wait for a key: the usage of the plan is on the new frame too.
 usage_file "$DATA/fake-alpha" 1 a '"fh":35'
 ui_signal WINCH2
 rm -f "$DATA/fake-alpha/plan-usage-history.json"

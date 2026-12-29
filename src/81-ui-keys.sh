@@ -1,20 +1,27 @@
 # -------------------------------------------------- ui: keys and actions --
 
-# Wait up to 2 seconds for a key. UI_KEY becomes UP, DOWN, LEFT, RIGHT, ENTER,
+# Wait up to 1 second for a key. UI_KEY becomes UP, DOWN, LEFT, RIGHT, ENTER,
 # ESC, EOF or TICK (nothing typed), or the character typed. An arrow key starts
 # with the same byte as Esc, so after one the next two bytes are read too, one
 # at a time (bash 3.2 drops a half-read pair on a timeout). It cannot wait for
 # less than a second, so Esc on its own is slow. If what follows is not an
 # arrow, it was a separate key; it is kept in UI_PEND.
 ui_key() {
-  local k="" b1="" b2="" rc=0 t0=$SECONDS
+  local k="" b1="" b2="" rc=0 t0=$SECONDS waited size
   if [ -n "$UI_PEND" ]; then
     k=${UI_PEND:0:1}; UI_PEND=${UI_PEND:1}
   else
-    IFS= read -rsn1 -t 2 k || rc=$?
+    IFS= read -rsn1 -t 1 k || rc=$?
+    waited=$((SECONDS - t0))  # of the read alone, to tell a timeout from the end
     [ "$UI_STOPPED" -eq 0 ] || ui_resume
+    # No WINCH trap: bash 3.2 would run it inside the read, and cut it short
+    # when the read's timer went off (a killed or frozen menu). It would also
+    # interrupt the write of a frame, and bash then adds what is left of it to
+    # the next $( ): `stty size` answered with a piece of screen.
+    size="$UI_ROWS $UI_COLS"; ui_size
+    [ "$size" = "$UI_ROWS $UI_COLS" ] || ui_redraw_now
     if [ "$rc" -ne 0 ]; then
-      if [ "$rc" -gt 128 ] || [ $((SECONDS - t0)) -ge 2 ]; then UI_KEY=TICK; else UI_KEY=EOF; fi
+      if [ "$rc" -gt 128 ] || [ "$waited" -ge 1 ]; then UI_KEY=TICK; else UI_KEY=EOF; fi
       return 0
     fi
   fi
@@ -335,7 +342,6 @@ EOF
 ui_loop() {
   while :; do
     [ -z "$UI_SIG" ] || return 0
-    if [ "$UI_RESIZED" -eq 1 ]; then UI_RESIZED=0; ui_resize; fi
     if [ $((SECONDS - UI_LAST)) -ge 2 ]; then UI_LAST=$SECONDS; ui_sync; fi
     if [ -n "$UI_MSG" ] && [ $((SECONDS - UI_FLASH_AT)) -ge 6 ]; then ui_msg_clear; UI_DIRTY=1; fi
     if [ "$UI_DIRTY" -eq 1 ]; then UI_DIRTY=0; ui_draw; fi
@@ -384,7 +390,7 @@ cmd_ui() {
   # terminal mode it saved when that read began AFTER a trap that exits from
   # inside it, so exiting there left the terminal with echo off. bash 3.2 does
   # not cut the read short for these signals either, so the loop sees UI_SIG
-  # within the 2 seconds of one read and leaves through the normal path below.
+  # within the second of one read and leaves through the normal path below.
   # Ctrl-C exits from its trap at once; the exit trap then puts the settings
   # back once more, as the last thing (see ui_on_int).
   UI_SIG=""
@@ -392,7 +398,6 @@ cmd_ui() {
   trap 'ui_on_int' INT
   trap 'UI_SIG=143' TERM
   trap 'UI_SIG=129' HUP
-  trap 'ui_on_winch' WINCH
 
   ui_enter
   ui_size; ui_layout
@@ -403,7 +408,7 @@ cmd_ui() {
   ui_loop
   ui_leave
 
-  trap - WINCH TSTP
+  trap - TSTP
   trap '_on_exit' EXIT
   trap '_on_exit; exit 130' INT
   trap '_on_exit; exit 143' TERM

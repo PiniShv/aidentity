@@ -8,7 +8,7 @@
 # Three things about bash 3.2 shaped it. `read -t` takes whole seconds. On a
 # timeout it returns 1, the same status as end of input, so the two are told
 # apart by how long the read took. And a trap runs while `read` waits, which is
-# why a resize can redraw at once.
+# why a resize is not trapped: the size is read after each wait (see ui_key).
 
 UI_ESC=$'\033'
 # The colours the picker offers: COLOR_NAMES without the aliases (grey, black),
@@ -231,9 +231,8 @@ ui_clamp() {
 # rows: a look for each row took longer than the time between two refreshes
 # once there were a dozen profiles. The words are launcher_status's, as in
 # `list`. Warnings go nowhere: one on this screen would be written over the
-# menu. What each account has used of its plan is read here too, not by
-# ui_draw: a resize runs that inside the read of a key, whose IFS is empty and
-# whose timer can cut it short.
+# menu. What each account has used of its plan is read here too, so that
+# drawing stays quick.
 ui_status_rows() {
   local i=0 sig="" USAGE USAGE_JSON STATUS PS_RC="" PS_LIST="" PS_IDS="" PS_ALL=""
   UI_RUNNING=0
@@ -434,22 +433,13 @@ ui_draw() {
   UI_HOLD=0
 }
 
-# Redraw from a signal handler, when it is safe to: not while a frame or the
-# rows are being built, and not while a command has the terminal.
+# Take the size and redraw, when it is safe to: not while a frame or the rows
+# are being built, and not while a command has the terminal.
 ui_redraw_now() {
   ui_resize
   [ "$UI_ACTIVE" -eq 1 ] && [ "$UI_HOLD" -eq 0 ] && [ "$UI_BUSY" -eq 0 ] || return 0
   UI_DIRTY=0
   ui_draw
-}
-
-ui_on_winch() {
-  UI_RESIZED=1
-  if [ "$UI_ACTIVE" -eq 1 ] && [ "$UI_HOLD" -eq 0 ] && [ "$UI_BUSY" -eq 0 ]; then
-    UI_RESIZED=0
-    ui_redraw_now
-  fi
-  return 0
 }
 
 # Ctrl-C quits the menu. While a command runs it only ends that command, which
@@ -459,9 +449,8 @@ ui_on_winch() {
 # cuts into has set a mode of its own: bash 5 puts back the one it saved when
 # the read began (echo off, in the menu) after this trap, and bash 3.2 never
 # undoes it. bash 3.2 also runs this trap from inside that read: when the
-# read's 2-second timer went off meanwhile, it jumped back into the read and
-# the rest of the trap never ran, so the Ctrl-C was lost. The timer is ignored
-# first.
+# read's timer went off meanwhile, it jumped back into the read and the rest of
+# the trap never ran, so the Ctrl-C was lost. The timer is ignored first.
 ui_on_int() {
   [ "$UI_BUSY" -eq 1 ] && return 0
   trap '' ALRM
